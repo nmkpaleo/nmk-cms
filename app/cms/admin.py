@@ -55,6 +55,7 @@ from .models import (
     AccessionReference,
     Locality,
     Place,
+    Geometry,
     Collection,
     Accession,
     AccessionRow,
@@ -554,6 +555,12 @@ class HistoricalImportExportAdmin(_BaseModelAuditAdminMixin, SimpleHistoryAdmin,
 class HistoricalAdmin(_BaseModelAuditAdminMixin, SimpleHistoryAdmin, admin.ModelAdmin):
     """Base admin class for models using simple history."""
     pass
+
+
+class GeometryAdmin(HistoricalAdmin):
+    def delete_queryset(self, request, queryset):
+        for geometry in queryset.select_related("content_type").order_by("pk"):
+            geometry.delete()
 
 
 @admin.register(Organisation)
@@ -2168,6 +2175,7 @@ admin.site.register(GrainSize, GrainSizeAdmin)
 admin.site.register(Identification, IdentificationAdmin)
 admin.site.register(Locality, LocalityAdmin)
 admin.site.register(Place, PlaceAdmin)
+admin.site.register(Geometry, GeometryAdmin)
 admin.site.register(NatureOfSpecimen, NatureOfSpecimenAdmin)
 admin.site.register(Person, PersonAdmin)
 admin.site.register(Reference, ReferenceAdmin)
