@@ -47,6 +47,100 @@
           <tr><th scope="row">{% trans "Verbatim longitude" %}</th><td>{{ fieldslip.verbatim_longitude|default:"—" }}</td></tr>
           <tr><th scope="row">{% trans "Verbatim elevation" %}</th><td>{{ fieldslip.verbatim_elevation|default:"—" }}</td></tr>
           <tr><th scope="row">{% trans "Verbatim coordinate system" %}</th><td>{{ fieldslip.verbatim_coordinate_system|default:"—" }}</td></tr>
+          <tr id="fieldslip-geometry-accordion-row">
+            <td colspan="2">
+              <details
+                id="fieldslip-geometry-accordion"
+                class="fieldslip-geometry-accordion"
+                {% if geometries %}open{% endif %}
+              >
+                <summary>{% trans "Field Slip Geometry" %}</summary>
+                <div class="w3-container w3-padding">
+                  {% if geometries %}
+                    {% for geometry_form in geometry_forms %}
+                      <section
+                        class="fieldslip-geometry-entry"
+                        aria-labelledby="fieldslip-geometry-{{ geometry_form.geometry.pk }}-heading"
+                      >
+                        <h3
+                          id="fieldslip-geometry-{{ geometry_form.geometry.pk }}-heading"
+                          class="w3-large"
+                        >
+                          {% blocktrans with number=forloop.counter %}Geometry {{ number }}{% endblocktrans %}
+                        </h3>
+                        {% if can_edit_geometry %}
+                          <form method="post">
+                            {% csrf_token %}
+                            <input
+                              type="hidden"
+                              name="geometry_id"
+                              value="{{ geometry_form.geometry.pk }}"
+                            >
+                            {{ geometry_form.form.as_p }}
+                            <button type="submit" class="w3-button w3-blue w3-round">
+                              {% trans "Save Geometry" %}
+                            </button>
+                          </form>
+                        {% else %}
+                          <dl>
+                            <dt>{% trans "Main geometry" %}</dt>
+                            <dd>{% if geometry_form.geometry.is_main %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</dd>
+                            <dt>{% trans "GeoJSON" %}</dt>
+                            <dd><pre>{{ geometry_form.geometry.geometry }}</pre></dd>
+                            {% if geometry_form.geometry.geometry_type %}
+                              <dt>{% trans "Geometry type" %}</dt>
+                              <dd>{{ geometry_form.geometry.geometry_type }}</dd>
+                            {% endif %}
+                            <dt>{% trans "Geodetic datum" %}</dt>
+                            <dd>{{ geometry_form.geometry.geodetic_datum|default:"—" }}</dd>
+                            {% if geometry_form.geometry.coordinate_system %}
+                              <dt>{% trans "Coordinate system" %}</dt>
+                              <dd>{{ geometry_form.geometry.coordinate_system }}</dd>
+                            {% endif %}
+                            {% if geometry_form.geometry.srs_epsg %}
+                              <dt>{% trans "EPSG code" %}</dt>
+                              <dd>{{ geometry_form.geometry.srs_epsg }}</dd>
+                            {% endif %}
+                            <dt>{% trans "Georeference protocol" %}</dt>
+                            <dd>{{ geometry_form.geometry.georeference_protocol|default:"—" }}</dd>
+                            <dt>{% trans "Verification status" %}</dt>
+                            <dd>{{ geometry_form.geometry.georeference_verification_status|default:"—" }}</dd>
+                            <dt>{% trans "Georeference sources" %}</dt>
+                            <dd>{{ geometry_form.geometry.georeference_sources|default:"—" }}</dd>
+                            <dt>{% trans "Location certainty" %}</dt>
+                            <dd>{{ geometry_form.geometry.get_location_certainty_display|default:"—" }}</dd>
+                            <dt>{% trans "Coordinate uncertainty (m)" %}</dt>
+                            <dd>{{ geometry_form.geometry.coordinate_uncertainty_in_meters|default_if_none:"—" }}</dd>
+                            <dt>{% trans "Notes" %}</dt>
+                            <dd>{{ geometry_form.geometry.notes|default:"—" }}</dd>
+                          </dl>
+                        {% endif %}
+                      </section>
+                    {% endfor %}
+                  {% else %}
+                    <p class="w3-text-gray">{% trans "No geometry values have been recorded." %}</p>
+                  {% endif %}
+                  {% if can_edit_geometry %}
+                    <section
+                      class="fieldslip-geometry-entry"
+                      aria-labelledby="fieldslip-add-geometry-heading"
+                    >
+                      <h3 id="fieldslip-add-geometry-heading" class="w3-large">
+                        {% trans "Add Geometry" %}
+                      </h3>
+                      <form method="post">
+                        {% csrf_token %}
+                        {{ new_geometry_form.as_p }}
+                        <button type="submit" class="w3-button w3-blue w3-round">
+                          {% trans "Add Geometry" %}
+                        </button>
+                      </form>
+                    </section>
+                  {% endif %}
+                </div>
+              </details>
+            </td>
+          </tr>
           <tr class="fieldslip-group-row"><th id="fieldslip-media-heading" scope="colgroup" colspan="2">{% trans "Aerial photo" %}</th></tr>
           <tr>
             <th scope="row">{% trans "Aerial photo" %}</th>

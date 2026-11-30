@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -34,6 +35,7 @@ from cms.models import (
     Collection,
     Element,
     FieldSlip,
+    Geometry,
     SedimentaryFeature,
     Identification,
     Locality,
@@ -163,6 +165,168 @@ class FieldSlipFilterTests(FieldSlipTestCase):
 
         self.assertTrue(filterset.form.is_valid())
         self.assertEqual(list(filterset.qs), [matching])
+
+
+class FieldSlipGeometryTests(FieldSlipTestCase):
+    def create_geometry(self, fieldslip, **overrides):
+        values = {
+            "target": fieldslip,
+            "is_main": True,
+            "geometry": {"type": "Point", "coordinates": [36.8, -1.3]},
+            "geometry_type": "Point",
+        }
+        values.update(overrides)
+        return Geometry.objects.create(**values)
+
+    def test_public_detail_shows_geometry_and_opens_accordion_when_present(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-1")
+        self.create_geometry(fieldslip)
+
+        response = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        details = re.search(
+            r'<details\b[^>]*id="fieldslip-geometry-accordion"[^>]*>',
+            content,
+        )
+        self.assertIsNotNone(details)
+        self.assertRegex(details.group(), r"\bopen\b")
+        self.assertIn("36.8", content)
+        self.assertNotContains(response, 'name="geometry_id"')
+
+    def test_empty_geometry_accordion_is_closed_and_between_location_and_aerial_photo(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-2")
+
+        response = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
+
+        content = response.content.decode()
+        location_index = content.index('id="fieldslip-location-heading"')
+        geometry_index = content.index('id="fieldslip-geometry-accordion"')
+        aerial_index = content.index('id="fieldslip-media-heading"')
+        self.assertLess(location_index, geometry_index)
+        self.assertLess(geometry_index, aerial_index)
+        details = re.search(
+            r'<details\b[^>]*id="fieldslip-geometry-accordion"[^>]*>',
+            content,
+        )
+        self.assertIsNotNone(details)
+        self.assertNotRegex(details.group(), r"\bopen\b")
+
+    def test_collection_manager_can_add_geometry(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-3")
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {
+                "new-geometry-is_main": "on",
+                "new-geometry-geometry": '{"type":"Point","coordinates":[36.8,-1.3]}',
+                "new-geometry-geometry_type": "Point",
+                "new-geometry-notes": "Surveyed location",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+        )
+        geometry = fieldslip.geometries.get()
+        self.assertTrue(geometry.is_main)
+        self.assertEqual(geometry.notes, "Surveyed location")
+        self.assertEqual(geometry.geometry["coordinates"], [36.8, -1.3])
+
+    def test_collection_manager_sees_geometry_validation_errors(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-8")
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {
+                "new-geometry-is_main": "on",
+                "new-geometry-geometry": "not valid JSON",
+                "new-geometry-geometry_type": "Point",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("geometry", response.context["new_geometry_form"].errors)
+        self.assertFalse(fieldslip.geometries.exists())
+
+    def test_collection_manager_can_edit_geometry(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-4")
+        geometry = self.create_geometry(fieldslip)
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {
+                "geometry_id": str(geometry.pk),
+                f"geometry-{geometry.pk}-is_main": "on",
+                f"geometry-{geometry.pk}-geometry": '{"type":"Point","coordinates":[37.1,-1.1]}',
+                f"geometry-{geometry.pk}-geometry_type": "Point",
+                f"geometry-{geometry.pk}-notes": "Updated location",
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+        )
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.notes, "Updated location")
+        self.assertEqual(geometry.geometry["coordinates"], [37.1, -1.1])
+
+    def test_non_manager_cannot_add_geometry(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-5")
+        regular_user = get_user_model().objects.create_user(
+            username="geometry-viewer",
+            password="pass1234",
+        )
+        self.client.force_login(regular_user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {
+                "new-geometry-is_main": "on",
+                "new-geometry-geometry": '{"type":"Point","coordinates":[36.8,-1.3]}',
+                "new-geometry-geometry_type": "Point",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(fieldslip.geometries.exists())
+
+    def test_geometry_from_another_fieldslip_cannot_be_edited(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-6")
+        another_fieldslip = self.create_fieldslip(field_number="FS-GEO-7")
+        geometry = self.create_geometry(another_fieldslip)
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {
+                "geometry_id": str(geometry.pk),
+                f"geometry-{geometry.pk}-is_main": "on",
+                f"geometry-{geometry.pk}-geometry": '{"type":"Point","coordinates":[37.1,-1.1]}',
+                f"geometry-{geometry.pk}-geometry_type": "Point",
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.geometry["coordinates"], [36.8, -1.3])
+
+    def test_invalid_geometry_id_returns_not_found(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-9")
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("fieldslip_detail", args=[fieldslip.pk]),
+            {"geometry_id": "not-an-id"},
+        )
+
+        self.assertEqual(response.status_code, 404)
 
 
 class FieldSlipListPermissionTests(FieldSlipTestCase):

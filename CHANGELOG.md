@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add historically tracked Geometry records for Locality, Place, and Field Slip GeoJSON locations, with coordinate metadata, validation, and admin management; preserve existing Field Slip verbatim coordinates.
+- Add historically tracked Geometry records for Locality, Place, and Field Slip GeoJSON locations, with coordinate metadata, validation, and admin management; let Collection Managers add and edit Field Slip geometries while preserving public read-only detail access and existing verbatim coordinates.
 
 - Show available DOIs as links in the References list and as the last field in Reference metadata, opening the DOI resolver in a new tab. Filter and sort the References list by DOI.
 

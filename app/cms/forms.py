@@ -44,6 +44,7 @@ from .models import (
     Comment,
     Element,
     FieldSlip,
+    Geometry,
     Identification,
     Locality,
     Organisation,
@@ -1059,6 +1060,25 @@ class FieldSlipForm(BaseW3ModelForm):
     class Meta:
         model = FieldSlip
         fields = [*_FIELD_SLIP_BASE_FIELDS, *_FIELD_SLIP_SEDIMENTARY_FIELDS]
+
+
+class GeometryForm(BaseW3ModelForm):
+    class Meta:
+        model = Geometry
+        fields = [
+            "is_main",
+            "geometry",
+            "geometry_type",
+            "geodetic_datum",
+            "coordinate_system",
+            "srs_epsg",
+            "georeference_protocol",
+            "georeference_verification_status",
+            "georeference_sources",
+            "location_certainty",
+            "coordinate_uncertainty_in_meters",
+            "notes",
+        ]
 
 
 class ReferenceForm(BaseW3ModelForm):

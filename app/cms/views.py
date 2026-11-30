@@ -101,6 +101,7 @@ from cms.forms import (
     DrawerRegisterForm,
     FieldSlipForm,
     FieldSlipMergeForm,
+    GeometryForm,
     LocalityForm,
     ManualQCImportForm,
     ManualImportSummary,
@@ -131,6 +132,7 @@ from cms.models import (
     Collection,
     Comment,
     FieldSlip,
+    Geometry,
     Media,
     NatureOfSpecimen,
     Identification,
@@ -2342,8 +2344,58 @@ class FieldSlipDetailView(DetailView):
         context["accessions"] = accessions
         context["can_view_unpublished_accessions"] = can_view_unpublished
         context["show_accession_staff_columns"] = can_view_unpublished
+        geometries = self.object.geometries.order_by("-is_main", "pk")
+        context["geometry_forms"] = [
+            {
+                "geometry": geometry,
+                "form": GeometryForm(
+                    instance=geometry,
+                    prefix=f"geometry-{geometry.pk}",
+                ),
+            }
+            for geometry in geometries
+        ]
+        context["geometries"] = geometries
+        context["can_edit_geometry"] = is_collection_manager(user)
+        context["new_geometry_form"] = GeometryForm(
+            initial={"is_main": not geometries.filter(is_main=True).exists()},
+            prefix="new-geometry",
+        )
 
         return context
+
+    @method_decorator(login_required)
+    @method_decorator(user_passes_test(is_collection_manager))
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
+        geometry_id = request.POST.get("geometry_id")
+        if geometry_id:
+            try:
+                geometry_pk = int(geometry_id)
+            except (TypeError, ValueError):
+                raise Http404 from None
+            geometry = get_object_or_404(
+                self.object.geometries,
+                pk=geometry_pk,
+            )
+        else:
+            geometry = Geometry(target=self.object)
+
+        prefix = f"geometry-{geometry.pk}" if geometry_id else "new-geometry"
+        form = GeometryForm(request.POST, instance=geometry, prefix=prefix)
+        if form.is_valid():
+            form.save()
+            return redirect("fieldslip_detail", pk=self.object.pk)
+
+        context = self.get_context_data()
+        if geometry_id:
+            for geometry_form in context["geometry_forms"]:
+                if geometry_form["geometry"].pk == geometry.pk:
+                    geometry_form["form"] = form
+                    break
+        else:
+            context["new_geometry_form"] = form
+        return self.render_to_response(context)
 
 class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
     model = FieldSlip

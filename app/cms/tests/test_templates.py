@@ -203,6 +203,11 @@ def test_fieldslip_detail_sections_use_ordered_tables():
     assert positions[-1] < content.index('section_id="fieldslip-related-accessions"')
     assert content.count("fieldslip-data-table") == 2
     assert 'section_class="fieldslip-detail-section"' in content
+    location_index = content.index('id="fieldslip-location-heading"')
+    geometry_index = content.index('id="fieldslip-geometry-accordion"')
+    aerial_index = content.index('id="fieldslip-media-heading"')
+    assert location_index < geometry_index < aerial_index
+    assert "{% if geometries %}open{% endif %}" in content
 
 
 def test_drawer_detail_sections_use_ordered_tables():
