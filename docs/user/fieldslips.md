@@ -28,6 +28,9 @@ The map uses OpenTopoMap tiles by default; use the layer selector to switch to
 OpenStreetMap. Mapping libraries load from unpkg.com. OpenTopoMap tiles are
 available up to zoom level 17 and enlarged at higher zoom levels.
 Both maps show a metric scale that updates when you zoom.
+Point to a geometry on the detail map to see its type, main status, and any
+recorded certainty and source. An empty drawing map opens centered on Kenya;
+existing geometries are shown at their recorded location.
 Tile requests disclose the viewed area and visitor IP to the selected tile provider.
 Map pages send the site's origin (not the page path) as the referrer required
 by the tile service. Deployment proxies must not override this policy with

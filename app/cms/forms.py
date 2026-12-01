@@ -1062,7 +1062,19 @@ class FieldSlipForm(BaseW3ModelForm):
         fields = [*_FIELD_SLIP_BASE_FIELDS, *_FIELD_SLIP_SEDIMENTARY_FIELDS]
 
 
+class GeometryJSONField(forms.JSONField):
+    def prepare_value(self, value: Any) -> str:
+        if value is None:
+            return ""
+        return super().prepare_value(value)
+
+
 class GeometryForm(BaseW3ModelForm):
+    geometry = GeometryJSONField(
+        required=False,
+        label=_("Advanced GeoJSON"),
+        widget=forms.Textarea(attrs={"rows": 5}),
+    )
     entry_mode = forms.ChoiceField(
         choices=[
             ("coordinates", _("Latitude and longitude")),
@@ -1103,16 +1115,11 @@ class GeometryForm(BaseW3ModelForm):
             "coordinate_uncertainty_in_meters",
             "notes",
         ]
-        widgets = {
-            "geometry": forms.Textarea(attrs={"rows": 5}),
-        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.original_srs_epsg = self.instance.srs_epsg if self.instance.pk else None
-        self.fields["geometry"].required = False
         self.fields["geometry_type"].required = True
-        self.fields["geometry"].label = _("Advanced GeoJSON")
         for field_name in (
             "geodetic_datum",
             "coordinate_system",

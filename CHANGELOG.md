@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Label Field Slip geometries on map hover, start empty drawing maps closer to Kenya, and leave new GeoJSON fields empty.
+
 - Default Field Slip maps to OpenTopoMap, with OpenStreetMap available in a layer selector.
 
 - Show a metric scale on Field Slip geometry maps.

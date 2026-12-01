@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -9,7 +10,7 @@ from crum import set_current_user
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 # Ensure Django can locate the project settings when the module is executed directly
@@ -28,6 +29,7 @@ if not apps.ready:
     django.setup()
 
 from cms.filters import FieldSlipFilter
+from cms.forms import GeometryForm
 from cms.models import (
     Accession,
     AccessionFieldSlip,
@@ -42,6 +44,21 @@ from cms.models import (
     NatureOfSpecimen,
     Storage,
 )
+
+
+class GeometryFormRenderingTests(SimpleTestCase):
+    def test_new_geometry_has_empty_geojson(self):
+        form = GeometryForm()
+        self.assertEqual(form["geometry"].value(), "")
+
+    def test_invalid_geojson_is_preserved(self):
+        form = GeometryForm(data={"geometry": "not valid JSON"})
+        self.assertEqual(form["geometry"].value(), "not valid JSON")
+
+    def test_existing_geojson_is_preserved(self):
+        value = {"type": "Point", "coordinates": [36.8, -1.3]}
+        form = GeometryForm(instance=Geometry(pk=1, geometry=value, srs_epsg=4326))
+        self.assertEqual(json.loads(form["geometry"].value()), value)
 
 
 class FieldSlipTestCase(TestCase):
@@ -198,6 +215,27 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.assertContains(response, reverse("fieldslip_geometry_add", args=[fieldslip.pk]))
         self.assertContains(response, 'id="fieldslip-map-data"')
         self.assertNotContains(response, 'name="geometry"')
+
+    def test_map_captions_identify_geometry_and_available_metadata(self):
+        fieldslip = self.create_fieldslip(field_number="FS-MAP-CAPTIONS")
+        main = self.create_geometry(
+            fieldslip, srs_epsg=4326, location_certainty="Medium",
+            georeference_sources="<Field notes>",
+        )
+        other = self.create_geometry(
+            fieldslip, is_main=False, srs_epsg=4326, geometry_type="LineString",
+            geometry={"type": "LineString", "coordinates": [[36, -1], [37, -2]]},
+        )
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
+        captions = [item["caption"] for item in response.context["map_geometries"]]
+
+        self.assertEqual(captions, [
+            f"Geometry #{main.pk}: Point (Main) | Certainty: Medium | Source: <Field notes>",
+            f"Geometry #{other.pk}: LineString",
+        ])
+        self.assertNotContains(response, "Source: <Field notes>")
 
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_map_pages_send_origin_only_referrer_policy(self):

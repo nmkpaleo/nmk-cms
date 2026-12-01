@@ -2365,11 +2365,29 @@ class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         context["geometries"] = geometries
         context["can_edit_geometry"] = is_collection_manager(user)
         if context["can_edit_geometry"]:
-            context["map_geometries"] = [
-                {"geometry": geometry.geometry, "is_main": geometry.is_main}
-                for geometry in geometries
-                if geometry.srs_epsg == 4326
-            ]
+            context["map_geometries"] = []
+            for geometry in geometries:
+                if geometry.srs_epsg != 4326:
+                    continue
+                caption = _("Geometry #%(id)s: %(type)s") % {
+                    "id": geometry.pk,
+                    "type": geometry.geometry["type"],
+                }
+                if geometry.is_main:
+                    caption += _(" (Main)")
+                if geometry.location_certainty:
+                    caption += _(" | Certainty: %(certainty)s") % {
+                        "certainty": geometry.get_location_certainty_display(),
+                    }
+                if geometry.georeference_sources:
+                    caption += _(" | Source: %(source)s") % {
+                        "source": geometry.georeference_sources,
+                    }
+                context["map_geometries"].append({
+                    "geometry": geometry.geometry,
+                    "is_main": geometry.is_main,
+                    "caption": caption,
+                })
 
         return context
 

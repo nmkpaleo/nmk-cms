@@ -25,6 +25,9 @@
                 radius: 7, color, fillOpacity: 0.8,
             }),
         });
+        const caption = document.createElement("span");
+        caption.textContent = item.caption;
+        layer.bindTooltip(caption);
         layers.addLayer(layer);
     });
     if (layers.getBounds().isValid()) {

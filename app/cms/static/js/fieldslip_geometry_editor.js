@@ -77,7 +77,12 @@
                 message.textContent = "Correct the GeoJSON before loading it onto the map.";
                 return;
             }
-            if (!value || typeof value !== "object" || value.type !== type.value || Object.keys(value).some((key) => !["type", "coordinates"].includes(key)) || !hasOnly2DCoordinates(value.coordinates)) {
+            const emptyNewGeometry = value === null && element.dataset.existing !== "yes";
+            if (!emptyNewGeometry && (
+                !value || typeof value !== "object" || value.type !== type.value ||
+                Object.keys(value).some((key) => !["type", "coordinates"].includes(key)) ||
+                !hasOnly2DCoordinates(value.coordinates)
+            )) {
                 message.textContent = "This geometry cannot be safely edited on the map. Use the GeoJSON field instead.";
                 return;
             }
@@ -86,7 +91,7 @@
             map.remove();
         }
         element.hidden = false;
-        map = L.map(element).setView([0, 37], 5);
+        map = L.map(element).setView([0.2, 37.9], 6);
         L.control.scale({ imperial: false }).addTo(map);
         window.addFieldSlipBaseLayers(
             map,
