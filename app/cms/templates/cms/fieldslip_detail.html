@@ -1,5 +1,11 @@
 {% extends "base_generic.html" %}
-{% load i18n %}
+{% load i18n static %}
+
+{% block extra_head %}
+  {% if can_edit_geometry and map_geometries %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  {% endif %}
+{% endblock %}
 
 {% block title %}{% blocktrans %}Field Slip {{ fieldslip.field_number }}{% endblocktrans %}{% endblock %}
 
@@ -13,10 +19,10 @@
       <p class="w3-text-gray">{{ fieldslip.collector }}</p>
     </div>
     <div class="w3-col s12 m4 w3-right-align w3-margin-top">
-      <a href="{% url 'fieldslip_edit' fieldslip.pk %}" class="w3-button w3-blue w3-round" aria-label="{% trans 'Edit field slip' %}">
+      {% if can_edit_geometry %}<a href="{% url 'fieldslip_edit' fieldslip.pk %}" class="w3-button w3-blue w3-round" aria-label="{% trans 'Edit field slip' %}">
         <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
         <span class="w3-hide-small w3-margin-left">{% trans "Edit Field Slip" %}</span>
-      </a>
+      </a>{% endif %}
     </div>
   </header>
 
@@ -56,86 +62,54 @@
               >
                 <summary>{% trans "Field Slip Geometry" %}</summary>
                 <div class="w3-container w3-padding">
-                  {% if geometries %}
-                    {% for geometry_form in geometry_forms %}
-                      <section
-                        class="fieldslip-geometry-entry"
-                        aria-labelledby="fieldslip-geometry-{{ geometry_form.geometry.pk }}-heading"
-                      >
-                        <h3
-                          id="fieldslip-geometry-{{ geometry_form.geometry.pk }}-heading"
-                          class="w3-large"
-                        >
-                          {% blocktrans with number=forloop.counter %}Geometry {{ number }}{% endblocktrans %}
-                        </h3>
-                        {% if can_edit_geometry %}
-                          <form method="post">
-                            {% csrf_token %}
-                            <input
-                              type="hidden"
-                              name="geometry_id"
-                              value="{{ geometry_form.geometry.pk }}"
-                            >
-                            {{ geometry_form.form.as_p }}
-                            <button type="submit" class="w3-button w3-blue w3-round">
-                              {% trans "Save Geometry" %}
-                            </button>
-                          </form>
-                        {% else %}
-                          <dl>
-                            <dt>{% trans "Main geometry" %}</dt>
-                            <dd>{% if geometry_form.geometry.is_main %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</dd>
-                            <dt>{% trans "GeoJSON" %}</dt>
-                            <dd><pre>{{ geometry_form.geometry.geometry }}</pre></dd>
-                            {% if geometry_form.geometry.geometry_type %}
-                              <dt>{% trans "Geometry type" %}</dt>
-                              <dd>{{ geometry_form.geometry.geometry_type }}</dd>
-                            {% endif %}
-                            <dt>{% trans "Geodetic datum" %}</dt>
-                            <dd>{{ geometry_form.geometry.geodetic_datum|default:"—" }}</dd>
-                            {% if geometry_form.geometry.coordinate_system %}
-                              <dt>{% trans "Coordinate system" %}</dt>
-                              <dd>{{ geometry_form.geometry.coordinate_system }}</dd>
-                            {% endif %}
-                            {% if geometry_form.geometry.srs_epsg %}
-                              <dt>{% trans "EPSG code" %}</dt>
-                              <dd>{{ geometry_form.geometry.srs_epsg }}</dd>
-                            {% endif %}
-                            <dt>{% trans "Georeference protocol" %}</dt>
-                            <dd>{{ geometry_form.geometry.georeference_protocol|default:"—" }}</dd>
-                            <dt>{% trans "Verification status" %}</dt>
-                            <dd>{{ geometry_form.geometry.georeference_verification_status|default:"—" }}</dd>
-                            <dt>{% trans "Georeference sources" %}</dt>
-                            <dd>{{ geometry_form.geometry.georeference_sources|default:"—" }}</dd>
-                            <dt>{% trans "Location certainty" %}</dt>
-                            <dd>{{ geometry_form.geometry.get_location_certainty_display|default:"—" }}</dd>
-                            <dt>{% trans "Coordinate uncertainty (m)" %}</dt>
-                            <dd>{{ geometry_form.geometry.coordinate_uncertainty_in_meters|default_if_none:"—" }}</dd>
-                            <dt>{% trans "Notes" %}</dt>
-                            <dd>{{ geometry_form.geometry.notes|default:"—" }}</dd>
-                          </dl>
-                        {% endif %}
-                      </section>
-                    {% endfor %}
-                  {% else %}
-                    <p class="w3-text-gray">{% trans "No geometry values have been recorded." %}</p>
-                  {% endif %}
                   {% if can_edit_geometry %}
-                    <section
-                      class="fieldslip-geometry-entry"
-                      aria-labelledby="fieldslip-add-geometry-heading"
-                    >
-                      <h3 id="fieldslip-add-geometry-heading" class="w3-large">
-                        {% trans "Add Geometry" %}
-                      </h3>
-                      <form method="post">
-                        {% csrf_token %}
-                        {{ new_geometry_form.as_p }}
-                        <button type="submit" class="w3-button w3-blue w3-round">
-                          {% trans "Add Geometry" %}
-                        </button>
-                      </form>
-                    </section>
+                    <p><a class="w3-button w3-green w3-round" href="{% url 'fieldslip_geometry_add' fieldslip.pk %}"><i class="fa-solid fa-plus" aria-hidden="true"></i> {% trans "Add Geometry" %}</a></p>
+                  {% endif %}
+                  <div class="w3-responsive">
+                    <table class="w3-table-all w3-hoverable w3-small">
+                      <thead><tr>
+                        <th scope="col">{% trans "Main" %}</th>
+                        <th scope="col">{% trans "Type" %}</th>
+                        <th scope="col">{% trans "Location" %}</th>
+                        <th scope="col">{% trans "Certainty" %}</th>
+                        <th scope="col">{% trans "Actions" %}</th>
+                      </tr></thead>
+                      <tbody>
+                        {% for geometry in geometries %}
+                          <tr>
+                            <td>{% if geometry.is_main %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</td>
+                            <td>{{ geometry.geometry.type }}</td>
+                            <td>
+                              {% if geometry.geometry.type == "Point" and geometry.srs_epsg == 4326 %}
+                                {{ geometry.geometry.coordinates.1 }}, {{ geometry.geometry.coordinates.0 }}
+                              {% elif geometry.geometry.type == "Point" %}
+                                {{ geometry.geometry.coordinates }}
+                                ({% if geometry.srs_epsg %}EPSG:{{ geometry.srs_epsg }}{% elif geometry.coordinate_system %}{{ geometry.coordinate_system }}{% else %}{% trans "CRS unknown" %}{% endif %})
+                              {% else %}
+                                {{ geometry.coordinate_system|default:"—" }}
+                              {% endif %}
+                            </td>
+                            <td>{{ geometry.get_location_certainty_display|default:"—" }}</td>
+                            <td>
+                              <a class="w3-button w3-small w3-light-grey w3-round" aria-label="{% trans 'View geometry' %} {{ geometry.pk }}" href="{% url 'fieldslip_geometry_detail' fieldslip.pk geometry.pk %}">{% trans "View" %}</a>
+                              {% if can_edit_geometry %}<a class="w3-button w3-small w3-blue w3-round" aria-label="{% trans 'Edit geometry' %} {{ geometry.pk }}" href="{% url 'fieldslip_geometry_edit' fieldslip.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+                            </td>
+                          </tr>
+                        {% empty %}
+                          <tr><td colspan="5">{% trans "No geometry values have been recorded." %}</td></tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                  {% if can_edit_geometry and geometries %}
+                    {% if map_geometries %}
+                      <h3 class="w3-large">{% trans "Geometry map" %}</h3>
+                      <div id="fieldslip-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Field Slip geometry map' %}"></div>
+                      <p id="fieldslip-map-error" role="status"></p>
+                      {{ map_geometries|json_script:"fieldslip-map-data" }}
+                      <p class="w3-small">{% trans "Main geometries are blue; other geometries are orange." %}</p>
+                    {% endif %}
+                    <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
                   {% endif %}
                 </div>
               </details>
@@ -237,5 +211,13 @@
   {% blocktrans asvar related_accessions_empty %}No related accessions recorded for this field slip.{% endblocktrans %}
   {% include "cms/partials/accession_basic_list.html" with accessions=accessions section_id="fieldslip-related-accessions" section_icon="fa-diagram-project" section_title=related_accessions_title empty_message=related_accessions_empty show_staff_columns=show_accession_staff_columns section_class="fieldslip-detail-section" %}
 </main>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ block.super }}
+  {% if can_edit_geometry and map_geometries %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>
+  {% endif %}
 {% endblock %}
 

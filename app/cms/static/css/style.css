@@ -1003,6 +1003,15 @@ table a:not(.w3-button) {
     overflow-wrap: anywhere;
 }
 
+.nmk-geometry-map {
+    height: 360px;
+    max-width: 100%;
+}
+
+.nmk-geometry-map[hidden] {
+    display: none;
+}
+
 .fieldslip-detail-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -230,6 +230,13 @@ def is_collection_manager(user):
     return user.is_superuser or user.groups.filter(name="Collection Managers").exists()
 
 
+def can_view_fieldslips(user):
+    return user.is_authenticated and (
+        user.is_superuser
+        or user.groups.filter(name__in=["Collection Managers", "Curators"]).exists()
+    )
+
+
 class CollectionManagerAccessMixin(UserPassesTestMixin):
     def test_func(self):
         return is_collection_manager(self.request.user) or self.request.user.is_superuser
@@ -2305,10 +2312,14 @@ def _with_fieldslip_sedimentary_related(queryset):
     ).select_related("matrix_grain_size")
 
 
-class FieldSlipDetailView(DetailView):
+class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
+    object: FieldSlip
     model = FieldSlip
     template_name = 'cms/fieldslip_detail.html'
     context_object_name = 'fieldslip'
+
+    def test_func(self):
+        return can_view_fieldslips(self.request.user)
 
     def get_queryset(self):
         accession_link_prefetch = Prefetch(
@@ -2344,58 +2355,63 @@ class FieldSlipDetailView(DetailView):
         context["accessions"] = accessions
         context["can_view_unpublished_accessions"] = can_view_unpublished
         context["show_accession_staff_columns"] = can_view_unpublished
-        geometries = self.object.geometries.order_by("-is_main", "pk")
-        context["geometry_forms"] = [
-            {
-                "geometry": geometry,
-                "form": GeometryForm(
-                    instance=geometry,
-                    prefix=f"geometry-{geometry.pk}",
-                ),
-            }
-            for geometry in geometries
-        ]
+        geometries = list(self.object.geometries.order_by("-is_main", "pk"))
         context["geometries"] = geometries
         context["can_edit_geometry"] = is_collection_manager(user)
-        context["new_geometry_form"] = GeometryForm(
-            initial={"is_main": not geometries.filter(is_main=True).exists()},
-            prefix="new-geometry",
-        )
+        if context["can_edit_geometry"]:
+            context["map_geometries"] = [
+                {"geometry": geometry.geometry, "is_main": geometry.is_main}
+                for geometry in geometries
+                if geometry.srs_epsg == 4326
+            ]
 
         return context
 
-    @method_decorator(login_required)
-    @method_decorator(user_passes_test(is_collection_manager))
-    def post(self, request, *args, **kwargs):
-        self.object = self.get_object()
-        geometry_id = request.POST.get("geometry_id")
-        if geometry_id:
-            try:
-                geometry_pk = int(geometry_id)
-            except (TypeError, ValueError):
-                raise Http404 from None
-            geometry = get_object_or_404(
-                self.object.geometries,
-                pk=geometry_pk,
-            )
-        else:
-            geometry = Geometry(target=self.object)
 
-        prefix = f"geometry-{geometry.pk}" if geometry_id else "new-geometry"
-        form = GeometryForm(request.POST, instance=geometry, prefix=prefix)
-        if form.is_valid():
-            form.save()
-            return redirect("fieldslip_detail", pk=self.object.pk)
+@login_required
+def fieldslip_geometry_detail(request, pk, geometry_id):
+    if not can_view_fieldslips(request.user):
+        raise PermissionDenied
+    fieldslip = get_object_or_404(FieldSlip, pk=pk)
+    geometry = get_object_or_404(fieldslip.geometries, pk=geometry_id)
+    return render(
+        request,
+        "cms/fieldslip_geometry_detail.html",
+        {
+            "fieldslip": fieldslip,
+            "geometry": geometry,
+            "can_edit_geometry": is_collection_manager(request.user),
+        },
+    )
 
-        context = self.get_context_data()
-        if geometry_id:
-            for geometry_form in context["geometry_forms"]:
-                if geometry_form["geometry"].pk == geometry.pk:
-                    geometry_form["form"] = form
-                    break
-        else:
-            context["new_geometry_form"] = form
-        return self.render_to_response(context)
+
+@login_required
+@user_passes_test(is_collection_manager)
+def fieldslip_geometry_edit(request, pk, geometry_id=None):
+    fieldslip = get_object_or_404(FieldSlip, pk=pk)
+    geometry = (
+        get_object_or_404(fieldslip.geometries, pk=geometry_id)
+        if geometry_id is not None
+        else Geometry(target=fieldslip)
+    )
+    initial = (
+        {"is_main": not fieldslip.geometries.exists()}
+        if geometry_id is None
+        else None
+    )
+    form = GeometryForm(
+        request.POST if request.method == "POST" else None,
+        instance=geometry,
+        initial=initial,
+    )
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        return redirect("fieldslip_detail", pk=fieldslip.pk)
+    return render(
+        request,
+        "cms/fieldslip_geometry_form.html",
+        {"fieldslip": fieldslip, "form": form},
+    )
 
 class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
     model = FieldSlip
@@ -2408,10 +2424,7 @@ class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
         return _with_fieldslip_sedimentary_related(super().get_queryset())
 
     def test_func(self):
-        user = self.request.user
-        return user.is_superuser or user.groups.filter(
-            name__in=["Collection Managers", "Curators"]
-        ).exists()
+        return can_view_fieldslips(self.request.user)
 
 class MediaLicensingView(TemplateView):
     template_name = "cms/media_licensing.html"

@@ -1,0 +1,63 @@
+{% extends "base_generic.html" %}
+{% load i18n static %}
+
+{% block title %}{% trans "Edit Field Slip Geometry" %}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.css" integrity="sha256-oN+OD2MB+fcddyssYZE7uQlK4HNf0iI8zRrs2HHqJQw=" crossorigin="anonymous">
+{% endblock %}
+{% block content %}
+<main class="w3-container w3-margin-top w3-margin-bottom">
+  <h1>{% if form.instance.pk %}{% trans "Edit Geometry" %}{% else %}{% trans "Add Geometry" %}{% endif %}</h1>
+  <p>{% blocktrans with number=fieldslip.field_number %}Field Slip {{ number }}{% endblocktrans %}</p>
+  <form method="post" class="w3-container w3-card-4 w3-white w3-round-large w3-padding-large">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% include "includes/base_form_field.html" with field=form.is_main %}
+    {% include "includes/base_form_field.html" with field=form.geometry_type %}
+    {% include "includes/base_form_field.html" with field=form.entry_mode %}
+    <p>{% trans "For a Point, enter decimal latitude and longitude. For other types, choose GeoJSON and draw on the map or enter GeoJSON below." %}</p>
+    {% include "includes/base_form_field.html" with field=form.latitude %}
+    {% include "includes/base_form_field.html" with field=form.longitude %}
+    {% include "includes/base_form_field.html" with field=form.geometry %}
+    <section aria-labelledby="geometry-map-heading">
+      <h2 id="geometry-map-heading" class="w3-large">{% trans "Draw on a map" %}</h2>
+      <p>{% trans "Map drawing requires EPSG 4326. Loading the map contacts OpenStreetMap. Existing non-WGS 84 or unknown coordinates cannot be converted by this map." %}</p>
+      <button id="geometry-load-map" type="button" class="w3-button w3-light-grey w3-border w3-round">{% trans "Load drawing map" %}</button>
+      <p id="geometry-map-message" role="status"></p>
+      <div id="geometry-edit-map" class="nmk-geometry-map" hidden aria-label="{% trans 'Geometry drawing map' %}" data-existing="{% if form.instance.pk %}yes{% else %}no{% endif %}" data-original-epsg="{{ form.original_srs_epsg|default_if_none:'' }}"></div>
+      <p><button id="geometry-apply-map" type="button" class="w3-button w3-blue w3-round" hidden>{% trans "Use drawn geometry" %}</button></p>
+      <noscript><p>{% trans "Map drawing needs JavaScript. You can enter GeoJSON instead." %}</p></noscript>
+    </section>
+    {% include "includes/base_form_field.html" with field=form.geodetic_datum %}
+    {% include "includes/base_form_field.html" with field=form.coordinate_system %}
+    {% include "includes/base_form_field.html" with field=form.srs_epsg %}
+    {% include "includes/base_form_field.html" with field=form.georeference_protocol %}
+    {% include "includes/base_form_field.html" with field=form.georeference_verification_status %}
+    {% include "includes/base_form_field.html" with field=form.georeference_sources %}
+    {% include "includes/base_form_field.html" with field=form.location_certainty %}
+    {% include "includes/base_form_field.html" with field=form.coordinate_uncertainty_in_meters %}
+    {% include "includes/base_form_field.html" with field=form.notes %}
+    {% if form.instance.pk %}
+      {% include "includes/base_form_field.html" with field=form.confirm_type_change %}
+      {% include "includes/base_form_field.html" with field=form.confirm_crs_change %}
+    {% endif %}
+    <datalist id="suggestions-geodetic_datum"><option value="WGS 84"></datalist>
+    <datalist id="suggestions-coordinate_system"><option value="WGS 84"><option value="WGS 84 / UTM zone 36N"><option value="WGS 84 / UTM zone 36S"><option value="WGS 84 / UTM zone 37N"><option value="WGS 84 / UTM zone 37S"></datalist>
+    <datalist id="suggestions-srs_epsg"><option value="4326"><option value="32636"><option value="32736"><option value="32637"><option value="32737"></datalist>
+    <datalist id="suggestions-georeference_protocol"><option value="GPS"><option value="Digitised from map"><option value="Digitised from satellite imagery"><option value="Field notes"></datalist>
+    <datalist id="suggestions-georeference_verification_status"><option value="Not verified"><option value="Verified"><option value="Needs review"></datalist>
+    <datalist id="suggestions-georeference_sources"><option value="GPS"><option value="Field notes"><option value="Topographic map"><option value="Satellite imagery"></datalist>
+    <p>
+      <button type="submit" class="w3-button w3-blue w3-round">{% trans "Save Geometry" %}</button>
+      <a href="{% url 'fieldslip_detail' fieldslip.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>
+    </p>
+  </form>
+</main>
+{% endblock %}
+{% block extra_scripts %}
+{{ block.super }}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.js" integrity="sha256-BKFYfNxyPmwumjIcpV+0X4GcuLckfDiWiqMh5yTMBag=" crossorigin="anonymous"></script>
+<script src="{% static 'js/fieldslip_geometry_editor.js' %}"></script>
+{% endblock %}

@@ -1063,6 +1063,30 @@ class FieldSlipForm(BaseW3ModelForm):
 
 
 class GeometryForm(BaseW3ModelForm):
+    entry_mode = forms.ChoiceField(
+        choices=[
+            ("coordinates", _("Latitude and longitude")),
+            ("geojson", _("GeoJSON")),
+        ],
+        label=_("Geometry entry"),
+    )
+    latitude = forms.DecimalField(
+        required=False,
+        label=_("Latitude (decimal degrees)"),
+    )
+    longitude = forms.DecimalField(
+        required=False,
+        label=_("Longitude (decimal degrees)"),
+    )
+    confirm_type_change = forms.BooleanField(
+        required=False,
+        label=_("I confirm replacing the existing geometry type"),
+    )
+    confirm_crs_change = forms.BooleanField(
+        required=False,
+        label=_("I confirm the coordinate system change; coordinates are not converted"),
+    )
+
     class Meta:
         model = Geometry
         fields = [
@@ -1079,6 +1103,116 @@ class GeometryForm(BaseW3ModelForm):
             "coordinate_uncertainty_in_meters",
             "notes",
         ]
+        widgets = {
+            "geometry": forms.Textarea(attrs={"rows": 5}),
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.original_srs_epsg = self.instance.srs_epsg if self.instance.pk else None
+        self.fields["geometry"].required = False
+        self.fields["geometry_type"].required = True
+        self.fields["geometry"].label = _("Advanced GeoJSON")
+        for field_name in (
+            "geodetic_datum",
+            "coordinate_system",
+            "srs_epsg",
+            "georeference_protocol",
+            "georeference_verification_status",
+            "georeference_sources",
+        ):
+            self.fields[field_name].widget.attrs["list"] = f"suggestions-{field_name}"
+        if self.instance.pk:
+            value = self.instance.geometry
+            if isinstance(value, dict):
+                self.initial["geometry_type"] = (
+                    self.instance.geometry_type or value.get("type")
+                )
+                if value.get("type") == "Point":
+                    coordinates = value.get("coordinates")
+                    if isinstance(coordinates, list) and len(coordinates) >= 2:
+                        self.initial["longitude"], self.initial["latitude"] = (
+                            coordinates[:2]
+                        )
+            self.initial["entry_mode"] = (
+                "coordinates"
+                if isinstance(value, dict)
+                and value.get("type") == "Point"
+                and self.instance.srs_epsg == 4326
+                else "geojson"
+            )
+        else:
+            self.initial.setdefault("entry_mode", "coordinates")
+            self.initial["geometry_type"] = "Point"
+
+    def clean(self):
+        cleaned = super().clean()
+        geometry_type = cleaned.get("geometry_type")
+        mode = cleaned.get("entry_mode")
+        existing = self.instance.geometry if self.instance.pk else None
+        old_type = existing.get("type") if isinstance(existing, dict) else None
+        if (
+            self.instance.pk
+            and old_type != geometry_type
+            and not cleaned.get("confirm_type_change")
+        ):
+            self.add_error(
+                "confirm_type_change", _("Confirm before changing the geometry type.")
+            )
+        if (
+            self.instance.pk
+            and self.original_srs_epsg != cleaned.get("srs_epsg")
+            and not cleaned.get("confirm_crs_change")
+        ):
+            self.add_error("confirm_crs_change", _("Confirm the coordinate system change."))
+
+        if mode == "coordinates":
+            if geometry_type != "Point":
+                self.add_error(
+                    "entry_mode", _("Latitude and longitude entry is only for Points.")
+                )
+            if cleaned.get("srs_epsg") not in (None, 4326):
+                self.add_error(
+                    "entry_mode", _("Use GeoJSON for non-WGS 84 coordinates.")
+                )
+            if self.instance.pk and self.original_srs_epsg != 4326:
+                self.add_error(
+                    "entry_mode",
+                    _("Use GeoJSON to preserve coordinates with an unknown or non-WGS 84 CRS."),
+                )
+            latitude = cleaned.get("latitude")
+            longitude = cleaned.get("longitude")
+            if latitude is None and "latitude" not in self.errors:
+                self.add_error("latitude", _("Enter a latitude."))
+            if longitude is None and "longitude" not in self.errors:
+                self.add_error("longitude", _("Enter a longitude."))
+            if latitude is not None and not -90 <= latitude <= 90:
+                self.add_error("latitude", _("Latitude must be between -90 and 90."))
+            if longitude is not None and not -180 <= longitude <= 180:
+                self.add_error("longitude", _("Longitude must be between -180 and 180."))
+            if (
+                latitude is not None
+                and longitude is not None
+                and geometry_type == "Point"
+            ):
+                value: dict[str, Any] = (
+                    dict(existing)
+                    if isinstance(existing, dict) and old_type == "Point"
+                    else {"type": "Point"}
+                )
+                old_coordinates = value.get("coordinates")
+                extra = old_coordinates[2:] if isinstance(old_coordinates, list) else []
+                value["coordinates"] = [float(longitude), float(latitude), *extra]
+                cleaned["geometry"] = value
+        elif (
+            mode == "geojson"
+            and not cleaned.get("geometry")
+            and "geometry" not in self.errors
+        ):
+            self.add_error(
+                "geometry", _("Enter a GeoJSON geometry or draw one on the map.")
+            )
+        return cleaned
 
 
 class ReferenceForm(BaseW3ModelForm):

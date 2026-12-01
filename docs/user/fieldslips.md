@@ -1,5 +1,37 @@
 # Field slip management
 
+## Field Slip geometries
+
+The Field Slip detail page is available to Curators, Collection Managers and
+superusers. Collection Managers and superusers can add or edit geometries;
+Curators can view their details. The Geometry accordion below Location opens
+when records exist and lists the main geometry first.
+
+1. Select **Add Geometry**, or **Edit** beside an existing record.
+2. Select a geometry type. For a Point, choose latitude/longitude entry and
+   enter signed decimal degrees (south and west are negative). GeoJSON stores
+   longitude before latitude.
+3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
+   to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
+   select **Use drawn geometry**, and then save.
+4. Record the datum, coordinate system, EPSG, source, certainty and other
+   metadata only when known. Suggestions can be replaced with custom values.
+   The first geometry must be main; making another one main transfers the flag.
+
+Map drawing and the detail-page map use WGS 84 decimal degrees and show only
+records explicitly marked EPSG 4326. Unknown or projected coordinates are
+never transformed; edit them using GeoJSON. Complex geometries that cannot be
+safely edited on the map, including geometries with extra coordinate dimensions
+or additional GeoJSON properties, remain editable in GeoJSON. Changing an existing
+geometry's type or EPSG requires confirmation and does not convert coordinates.
+The map uses OpenStreetMap tiles and loads mapping libraries from unpkg.com.
+Tile requests disclose the viewed area and visitor IP to the tile provider.
+Internet access, attribution, and the
+[OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+apply; the map may be unavailable offline. Manual coordinate and GeoJSON entry
+remain available without it. Existing verbatim Field Slip coordinates are not
+modified.
+
 ## Sedimentary fields and page placement
 
 Field slip detail and edit workflows use the same sedimentary data contract:
