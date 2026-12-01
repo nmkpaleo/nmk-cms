@@ -25,6 +25,7 @@ safely edited on the map, including geometries with extra coordinate dimensions
 or additional GeoJSON properties, remain editable in GeoJSON. Changing an existing
 geometry's type or EPSG requires confirmation and does not convert coordinates.
 The map uses OpenStreetMap tiles and loads mapping libraries from unpkg.com.
+Both maps show a metric scale that updates when you zoom.
 Tile requests disclose the viewed area and visitor IP to the tile provider.
 Map pages send the site's origin (not the page path) as the referrer required
 by the tile service. Deployment proxies must not override this policy with

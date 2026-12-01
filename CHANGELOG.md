@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show a metric scale on Field Slip geometry maps.
+
 - Send an origin-only referrer from Field Slip map pages as required by the OpenStreetMap tile service.
 
 - Add historically tracked Geometry records for Locality, Place, and Field Slip GeoJSON locations, with coordinate metadata, validation, and admin management. Field Slip details now require Curator or Collection Manager access and include a compact Geometry list, entry pages, and an EPSG:4326 map for Collection Managers; verbatim coordinates are preserved.
