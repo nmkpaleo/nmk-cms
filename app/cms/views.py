@@ -2321,6 +2321,12 @@ class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
     def test_func(self):
         return can_view_fieldslips(self.request.user)
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get_queryset(self):
         accession_link_prefetch = Prefetch(
             "accession_links",
@@ -2407,11 +2413,13 @@ def fieldslip_geometry_edit(request, pk, geometry_id=None):
     if request.method == "POST" and form.is_valid():
         form.save()
         return redirect("fieldslip_detail", pk=fieldslip.pk)
-    return render(
+    response = render(
         request,
         "cms/fieldslip_geometry_form.html",
         {"fieldslip": fieldslip, "form": form},
     )
+    response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
     model = FieldSlip

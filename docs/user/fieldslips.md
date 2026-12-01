@@ -26,6 +26,9 @@ or additional GeoJSON properties, remain editable in GeoJSON. Changing an existi
 geometry's type or EPSG requires confirmation and does not convert coordinates.
 The map uses OpenStreetMap tiles and loads mapping libraries from unpkg.com.
 Tile requests disclose the viewed area and visitor IP to the tile provider.
+Map pages send the site's origin (not the page path) as the referrer required
+by the tile service. Deployment proxies must not override this policy with
+one that suppresses cross-origin referrers.
 Internet access, attribution, and the
 [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
 apply; the map may be unavailable offline. Manual coordinate and GeoJSON entry

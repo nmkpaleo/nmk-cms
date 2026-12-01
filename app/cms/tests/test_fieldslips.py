@@ -9,7 +9,7 @@ from crum import set_current_user
 from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 # Ensure Django can locate the project settings when the module is executed directly
@@ -198,6 +198,18 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.assertContains(response, reverse("fieldslip_geometry_add", args=[fieldslip.pk]))
         self.assertContains(response, 'id="fieldslip-map-data"')
         self.assertNotContains(response, 'name="geometry"')
+
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
+    def test_map_pages_send_origin_only_referrer_policy(self):
+        fieldslip = self.create_fieldslip(field_number="FS-MAP-REFERRER")
+        self.create_geometry(fieldslip, srs_epsg=4326)
+        self.client.force_login(self.user)
+
+        detail = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
+        editor = self.client.get(reverse("fieldslip_geometry_add", args=[fieldslip.pk]))
+
+        self.assertEqual(detail["Referrer-Policy"], "strict-origin-when-cross-origin")
+        self.assertEqual(editor["Referrer-Policy"], "strict-origin-when-cross-origin")
 
     def test_empty_geometry_accordion_is_closed_and_between_location_and_aerial_photo(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-2")
@@ -451,6 +463,7 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         detail = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
         self.assertNotContains(detail, 'id="fieldslip-map-data"')
 
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_curator_views_details_but_not_map_or_edit(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-12")
         geometry = self.create_geometry(fieldslip, srs_epsg=4326, notes="Survey")
@@ -459,6 +472,7 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.client.force_login(curator)
         detail = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
         self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail["Referrer-Policy"], "same-origin")
         self.assertNotContains(detail, 'id="fieldslip-map-data"')
         self.assertNotContains(detail, reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk]))
         geometry_detail = self.client.get(reverse("fieldslip_geometry_detail", args=[fieldslip.pk, geometry.pk]))
