@@ -58,7 +58,7 @@
     }
 
     load.addEventListener("click", () => {
-        if (!window.L || !L.PM) {
+        if (!window.L || !L.PM || !window.addFieldSlipBaseLayers) {
             message.textContent = "The drawing tools could not be loaded. Use GeoJSON instead.";
             return;
         }
@@ -88,14 +88,11 @@
         element.hidden = false;
         map = L.map(element).setView([0, 37], 5);
         L.control.scale({ imperial: false }).addTo(map);
-        const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            maxZoom: 19,
-            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-        });
-        tiles.on("tileerror", () => {
-            message.textContent = "Some map tiles could not be loaded. You can enter coordinates or GeoJSON instead.";
-        });
-        tiles.addTo(map);
+        window.addFieldSlipBaseLayers(
+            map,
+            message,
+            "Some map tiles could not be loaded. You can enter coordinates or GeoJSON instead.",
+        );
         layers = L.featureGroup().addTo(map);
         loadedType = type.value;
         const baseType = loadedType.startsWith("Multi") ? loadedType.slice(5) : loadedType;

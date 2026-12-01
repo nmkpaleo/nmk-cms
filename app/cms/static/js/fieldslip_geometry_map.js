@@ -1,7 +1,7 @@
 (() => {
     const element = document.getElementById("fieldslip-geometry-map");
     const accordion = document.getElementById("fieldslip-geometry-accordion");
-    if (!element || !window.L) {
+    if (!element || !window.L || !window.addFieldSlipBaseLayers) {
         if (element) {
             element.textContent = "The map could not be loaded.";
         }
@@ -10,15 +10,11 @@
 
     const map = L.map(element).setView([0, 37], 5);
     L.control.scale({ imperial: false }).addTo(map);
-    const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    });
-    tiles.on("tileerror", () => {
-        document.getElementById("fieldslip-map-error").textContent =
-            "Some map tiles could not be loaded. Geometry details remain available in the list.";
-    });
-    tiles.addTo(map);
+    window.addFieldSlipBaseLayers(
+        map,
+        document.getElementById("fieldslip-map-error"),
+        "Some map tiles could not be loaded. Geometry details remain available in the list.",
+    );
     const layers = L.featureGroup().addTo(map);
     const data = JSON.parse(document.getElementById("fieldslip-map-data").textContent);
     data.forEach((item) => {

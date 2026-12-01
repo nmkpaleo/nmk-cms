@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Default Field Slip maps to OpenTopoMap, with OpenStreetMap available in a layer selector.
+
 - Show a metric scale on Field Slip geometry maps.
 
 - Send an origin-only referrer from Field Slip map pages as required by the OpenStreetMap tile service.

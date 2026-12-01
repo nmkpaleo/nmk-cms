@@ -211,6 +211,22 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.assertEqual(detail["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertEqual(editor["Referrer-Policy"], "strict-origin-when-cross-origin")
 
+    def test_map_pages_load_shared_basemaps_before_map_scripts(self):
+        fieldslip = self.create_fieldslip(field_number="FS-MAP-LAYERS")
+        self.create_geometry(fieldslip, srs_epsg=4326)
+        self.client.force_login(self.user)
+
+        pages = (
+            ("fieldslip_detail", "fieldslip_geometry_map.js"),
+            ("fieldslip_geometry_add", "fieldslip_geometry_editor.js"),
+        )
+        for route, script in pages:
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route, args=[fieldslip.pk]))
+                self.assertEqual(response.status_code, 200)
+                content = response.content.decode()
+                self.assertLess(content.index("fieldslip_geometry_basemap.js"), content.index(script))
+
     def test_empty_geometry_accordion_is_closed_and_between_location_and_aerial_photo(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-2")
         self.client.force_login(self.user)

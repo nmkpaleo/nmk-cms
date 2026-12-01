@@ -24,15 +24,18 @@ never transformed; edit them using GeoJSON. Complex geometries that cannot be
 safely edited on the map, including geometries with extra coordinate dimensions
 or additional GeoJSON properties, remain editable in GeoJSON. Changing an existing
 geometry's type or EPSG requires confirmation and does not convert coordinates.
-The map uses OpenStreetMap tiles and loads mapping libraries from unpkg.com.
+The map uses OpenTopoMap tiles by default; use the layer selector to switch to
+OpenStreetMap. Mapping libraries load from unpkg.com. OpenTopoMap tiles are
+available up to zoom level 17 and enlarged at higher zoom levels.
 Both maps show a metric scale that updates when you zoom.
-Tile requests disclose the viewed area and visitor IP to the tile provider.
+Tile requests disclose the viewed area and visitor IP to the selected tile provider.
 Map pages send the site's origin (not the page path) as the referrer required
 by the tile service. Deployment proxies must not override this policy with
 one that suppresses cross-origin referrers.
-Internet access, attribution, and the
+Internet access and provider attribution are required. The
+[OpenTopoMap usage terms](https://opentopomap.org/about) and
 [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
-apply; the map may be unavailable offline. Manual coordinate and GeoJSON entry
+apply to their respective layers; maps may be unavailable offline. Manual coordinate and GeoJSON entry
 remain available without it. Existing verbatim Field Slip coordinates are not
 modified.
 

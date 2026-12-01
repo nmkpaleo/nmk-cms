@@ -22,7 +22,7 @@
     {% include "includes/base_form_field.html" with field=form.geometry %}
     <section aria-labelledby="geometry-map-heading">
       <h2 id="geometry-map-heading" class="w3-large">{% trans "Draw on a map" %}</h2>
-      <p>{% trans "Map drawing requires EPSG 4326. Loading the map contacts OpenStreetMap. Existing non-WGS 84 or unknown coordinates cannot be converted by this map." %}</p>
+      <p>{% trans "Map drawing requires EPSG 4326. Loading the map contacts OpenTopoMap; switching layers contacts OpenStreetMap. Existing non-WGS 84 or unknown coordinates cannot be converted by this map." %}</p>
       <button id="geometry-load-map" type="button" class="w3-button w3-light-grey w3-border w3-round">{% trans "Load drawing map" %}</button>
       <p id="geometry-map-message" role="status"></p>
       <div id="geometry-edit-map" class="nmk-geometry-map" hidden aria-label="{% trans 'Geometry drawing map' %}" data-existing="{% if form.instance.pk %}yes{% else %}no{% endif %}" data-original-epsg="{{ form.original_srs_epsg|default_if_none:'' }}"></div>
@@ -59,5 +59,6 @@
 {{ block.super }}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.js" integrity="sha256-BKFYfNxyPmwumjIcpV+0X4GcuLckfDiWiqMh5yTMBag=" crossorigin="anonymous"></script>
+<script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
 <script src="{% static 'js/fieldslip_geometry_editor.js' %}"></script>
 {% endblock %}
