@@ -1,11 +1,11 @@
 {% extends "base_generic.html" %}
 {% load i18n %}
 
-{% block title %}{% trans "Field Slip Geometry" %}{% endblock %}
+{% block title %}{% if place %}{% trans "Place Geometry" %}{% else %}{% trans "Field Slip Geometry" %}{% endif %}{% endblock %}
 {% block content %}
 <main class="w3-container w3-margin-top w3-margin-bottom">
-  <h1>{% trans "Field Slip Geometry" %}</h1>
-  <p>{{ fieldslip.field_number }}</p>
+  <h1>{% if place %}{% trans "Place Geometry" %}{% else %}{% trans "Field Slip Geometry" %}{% endif %}</h1>
+  <p>{% if place %}{{ place.name }}{% else %}{{ fieldslip.field_number }}{% endif %}</p>
   <div class="w3-responsive">
     <table class="w3-table-all w3-small">
       <tbody>
@@ -25,8 +25,13 @@
     </table>
   </div>
   <p>
-    <a class="w3-button w3-white w3-border w3-round" href="{% url 'fieldslip_detail' fieldslip.pk %}">{% trans "Back to Field Slip" %}</a>
-    {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'fieldslip_geometry_edit' fieldslip.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% if place %}
+      <a class="w3-button w3-white w3-border w3-round" href="{% url 'place_detail' place.pk %}">{% trans "Back to Place" %}</a>
+      {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'place_geometry_edit' place.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% else %}
+      <a class="w3-button w3-white w3-border w3-round" href="{% url 'fieldslip_detail' fieldslip.pk %}">{% trans "Back to Field Slip" %}</a>
+      {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'fieldslip_geometry_edit' fieldslip.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% endif %}
   </p>
 </main>
 {% endblock %}

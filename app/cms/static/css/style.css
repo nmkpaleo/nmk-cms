@@ -1012,6 +1012,17 @@ table a:not(.w3-button) {
     display: none;
 }
 
+.nmk-fossil-marker {
+    background: #fff;
+    border: 2px solid #762a83;
+    border-radius: 50%;
+    color: #762a83;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
 .fieldslip-detail-page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

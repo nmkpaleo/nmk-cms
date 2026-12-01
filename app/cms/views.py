@@ -2312,6 +2312,28 @@ def _with_fieldslip_sedimentary_related(queryset):
     ).select_related("matrix_grain_size")
 
 
+def _geometry_map_entry(geometry: Geometry) -> dict[str, Any]:
+    caption = _("Geometry #%(id)s: %(type)s") % {
+        "id": geometry.pk,
+        "type": geometry.geometry["type"],
+    }
+    if geometry.is_main:
+        caption += _(" (Main)")
+    if geometry.location_certainty:
+        caption += _(" | Certainty: %(certainty)s") % {
+            "certainty": geometry.get_location_certainty_display(),
+        }
+    if geometry.georeference_sources:
+        caption += _(" | Source: %(source)s") % {
+            "source": geometry.georeference_sources,
+        }
+    return {
+        "geometry": geometry.geometry,
+        "is_main": geometry.is_main,
+        "caption": caption,
+    }
+
+
 class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
     object: FieldSlip
     model = FieldSlip
@@ -2365,29 +2387,10 @@ class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         context["geometries"] = geometries
         context["can_edit_geometry"] = is_collection_manager(user)
         if context["can_edit_geometry"]:
-            context["map_geometries"] = []
-            for geometry in geometries:
-                if geometry.srs_epsg != 4326:
-                    continue
-                caption = _("Geometry #%(id)s: %(type)s") % {
-                    "id": geometry.pk,
-                    "type": geometry.geometry["type"],
-                }
-                if geometry.is_main:
-                    caption += _(" (Main)")
-                if geometry.location_certainty:
-                    caption += _(" | Certainty: %(certainty)s") % {
-                        "certainty": geometry.get_location_certainty_display(),
-                    }
-                if geometry.georeference_sources:
-                    caption += _(" | Source: %(source)s") % {
-                        "source": geometry.georeference_sources,
-                    }
-                context["map_geometries"].append({
-                    "geometry": geometry.geometry,
-                    "is_main": geometry.is_main,
-                    "caption": caption,
-                })
+            context["map_geometries"] = [
+                _geometry_map_entry(geometry)
+                for geometry in geometries if geometry.srs_epsg == 4326
+            ]
 
         return context
 
@@ -2413,13 +2416,35 @@ def fieldslip_geometry_detail(request, pk, geometry_id):
 @user_passes_test(is_collection_manager)
 def fieldslip_geometry_edit(request, pk, geometry_id=None):
     fieldslip = get_object_or_404(FieldSlip, pk=pk)
+    return _geometry_edit(request, fieldslip, geometry_id)
+
+
+@login_required
+def place_geometry_detail(request, pk, geometry_id):
+    place = get_object_or_404(Place, pk=pk)
+    geometry = get_object_or_404(place.geometries, pk=geometry_id)
+    return render(request, "cms/fieldslip_geometry_detail.html", {
+        "place": place,
+        "geometry": geometry,
+        "can_edit_geometry": can_manage_places(request.user),
+    })
+
+
+@login_required
+@user_passes_test(can_manage_places)
+def place_geometry_edit(request, pk, geometry_id=None):
+    place = get_object_or_404(Place, pk=pk)
+    return _geometry_edit(request, place, geometry_id)
+
+
+def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place, geometry_id: int | None) -> HttpResponse:
     geometry = (
-        get_object_or_404(fieldslip.geometries, pk=geometry_id)
+        get_object_or_404(owner.geometries, pk=geometry_id)
         if geometry_id is not None
-        else Geometry(target=fieldslip)
+        else Geometry(target=owner)
     )
     initial = (
-        {"is_main": not fieldslip.geometries.exists()}
+        {"is_main": not owner.geometries.exists()}
         if geometry_id is None
         else None
     )
@@ -2430,11 +2455,11 @@ def fieldslip_geometry_edit(request, pk, geometry_id=None):
     )
     if request.method == "POST" and form.is_valid():
         form.save()
-        return redirect("fieldslip_detail", pk=fieldslip.pk)
+        return redirect("place_detail" if isinstance(owner, Place) else "fieldslip_detail", pk=owner.pk)
     response = render(
         request,
         "cms/fieldslip_geometry_form.html",
-        {"fieldslip": fieldslip, "form": form},
+        {"place" if isinstance(owner, Place) else "fieldslip": owner, "form": form},
     )
     response["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
@@ -5331,6 +5356,12 @@ class PlaceDetailView(DetailView):
     template_name = 'cms/place_detail.html'
     context_object_name = 'place'
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         children = Place.objects.filter(
@@ -5367,6 +5398,36 @@ class PlaceDetailView(DetailView):
         context["accessions"] = accession_page
         context["include_lower_geography"] = include_lower
         context["accession_place_count"] = len(place_ids)
+        geometries = list(self.object.geometries.order_by("-is_main", "pk"))
+        context["geometries"] = geometries
+        context["can_edit_geometry"] = can_manage_places(self.request.user)
+        context["map_geometries"] = [
+            _geometry_map_entry(geometry)
+            for geometry in geometries if geometry.srs_epsg == 4326
+        ]
+        if context["can_edit_geometry"]:
+            slips = (
+                FieldSlip.objects.filter(
+                    accession_links__accession__site_id__in=place_ids,
+                    geometries__srs_epsg=4326,
+                )
+                .distinct()
+                .prefetch_related(Prefetch(
+                    "geometries",
+                    queryset=Geometry.objects.filter(srs_epsg=4326).order_by("-is_main", "pk"),
+                ))
+            )
+            for slip in slips:
+                for geometry in slip.geometries.all():
+                    entry = _geometry_map_entry(geometry)
+                    entry["kind"] = "fieldslip"
+                    entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
+                        "number": slip.field_number,
+                        "taxon": slip.verbatim_taxon,
+                        "element": slip.verbatim_element,
+                        "geometry": entry["caption"],
+                    }
+                    context["map_geometries"].append(entry)
         return context
 
 

@@ -54,6 +54,8 @@ from cms.views import (
     PlaceDetailView,
     place_create,
     place_edit,
+    place_geometry_detail,
+    place_geometry_edit,
     upload_media,
     upload_scan,
     MediaInternQCWizard,
@@ -217,6 +219,9 @@ urlpatterns = [
     path('places/new/', place_create, name='place_create'),
     path('places/<int:pk>/', PlaceDetailView.as_view(), name='place_detail'),
     path('places/<int:pk>/edit/', place_edit, name='place_edit'),
+    path('places/<int:pk>/geometries/new/', place_geometry_edit, name='place_geometry_add'),
+    path('places/<int:pk>/geometries/<int:geometry_id>/', place_geometry_detail, name='place_geometry_detail'),
+    path('places/<int:pk>/geometries/<int:geometry_id>/edit/', place_geometry_edit, name='place_geometry_edit'),
 
     path('drawers/', DrawerRegisterListView.as_view(), name='drawerregister_list'),
     path('drawers/new/', DrawerRegisterCreateView.as_view(), name='drawerregister_create'),

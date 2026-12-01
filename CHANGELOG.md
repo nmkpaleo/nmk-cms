@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Place geometry editing and maps, including linked Field Slip finds for Collection Managers.
+
 - Label Field Slip geometries on map hover, start empty drawing maps closer to Kenya, and leave new GeoJSON fields empty.
 
 - Default Field Slip maps to OpenTopoMap, with OpenStreetMap available in a layer selector.

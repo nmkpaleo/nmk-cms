@@ -1,0 +1,40 @@
+{% load i18n %}
+{% if can_edit_geometry %}
+  <p><a class="w3-button w3-green w3-round" href="{% url geometry_add_route geometry_owner.pk %}"><i class="fa-solid fa-plus" aria-hidden="true"></i> {% trans "Add Geometry" %}</a></p>
+{% endif %}
+<div class="w3-responsive">
+  <table class="w3-table-all w3-hoverable w3-small">
+    <thead><tr>
+      <th scope="col">{% trans "Main" %}</th>
+      <th scope="col">{% trans "Type" %}</th>
+      <th scope="col">{% trans "Location" %}</th>
+      <th scope="col">{% trans "Certainty" %}</th>
+      <th scope="col">{% trans "Actions" %}</th>
+    </tr></thead>
+    <tbody>
+      {% for geometry in geometries %}
+        <tr>
+          <td>{% if geometry.is_main %}{% trans "Yes" %}{% else %}{% trans "No" %}{% endif %}</td>
+          <td>{{ geometry.geometry.type }}</td>
+          <td>
+            {% if geometry.geometry.type == "Point" and geometry.srs_epsg == 4326 %}
+              {{ geometry.geometry.coordinates.1 }}, {{ geometry.geometry.coordinates.0 }}
+            {% elif geometry.geometry.type == "Point" %}
+              {{ geometry.geometry.coordinates }}
+              ({% if geometry.srs_epsg %}EPSG:{{ geometry.srs_epsg }}{% elif geometry.coordinate_system %}{{ geometry.coordinate_system }}{% else %}{% trans "CRS unknown" %}{% endif %})
+            {% else %}
+              {{ geometry.coordinate_system|default:"—" }}
+            {% endif %}
+          </td>
+          <td>{{ geometry.get_location_certainty_display|default:"—" }}</td>
+          <td>
+            <a class="w3-button w3-small w3-light-grey w3-round" aria-label="{% trans 'View geometry' %} {{ geometry.pk }}" href="{% url geometry_detail_route geometry_owner.pk geometry.pk %}">{% trans "View" %}</a>
+            {% if can_edit_geometry %}<a class="w3-button w3-small w3-blue w3-round" aria-label="{% trans 'Edit geometry' %} {{ geometry.pk }}" href="{% url geometry_edit_route geometry_owner.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">{% trans "No geometry values have been recorded." %}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

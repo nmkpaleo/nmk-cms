@@ -1,6 +1,8 @@
 (() => {
-    const element = document.getElementById("fieldslip-geometry-map");
-    const accordion = document.getElementById("fieldslip-geometry-accordion");
+    const element = document.getElementById("place-geometry-map") ||
+        document.getElementById("fieldslip-geometry-map");
+    const prefix = element && element.id === "place-geometry-map" ? "place" : "fieldslip";
+    const accordion = document.getElementById(`${prefix}-geometry-accordion`);
     if (!element || !window.L || !window.addFieldSlipBaseLayers) {
         if (element) {
             element.textContent = "The map could not be loaded.";
@@ -12,16 +14,26 @@
     L.control.scale({ imperial: false }).addTo(map);
     window.addFieldSlipBaseLayers(
         map,
-        document.getElementById("fieldslip-map-error"),
-        "Some map tiles could not be loaded. Geometry details remain available in the list.",
+        document.getElementById(`${prefix}-map-error`),
+        prefix === "place"
+            ? "Some map tiles could not be loaded. Try switching map layers."
+            : "Some map tiles could not be loaded. Geometry details remain available in the list.",
     );
     const layers = L.featureGroup().addTo(map);
-    const data = JSON.parse(document.getElementById("fieldslip-map-data").textContent);
+    const data = JSON.parse(document.getElementById(`${prefix}-map-data`).textContent);
     data.forEach((item) => {
-        const color = item.is_main ? "#135ea8" : "#b54a00";
+        const fossil = item.kind === "fieldslip";
+        const color = fossil ? "#762a83" : (item.is_main ? "#135ea8" : "#b54a00");
         const layer = L.geoJSON(item.geometry, {
-            style: { color },
-            pointToLayer: (_feature, latlng) => L.circleMarker(latlng, {
+            style: { color, ...(fossil ? { dashArray: "6 4" } : {}) },
+            pointToLayer: (_feature, latlng) => fossil ? L.marker(latlng, {
+                icon: L.divIcon({
+                    className: "nmk-fossil-marker",
+                    html: '<i class="fa-solid fa-bone" aria-hidden="true"></i>',
+                    iconSize: [26, 26],
+                    iconAnchor: [13, 13],
+                }),
+            }) : L.circleMarker(latlng, {
                 radius: 7, color, fillOpacity: 0.8,
             }),
         });
