@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Allow related Locality, Place and Field Slip geometry layers to be selected on detail maps.
+
 - Show mappable geometries on the Locality detail page.
 
 - Show a geography map on accession pages and add Locality Geometry management.

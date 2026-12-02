@@ -21,8 +21,13 @@ Collection managers can review and update locality information within the CMS.
   Collection Managers and superusers can add or edit geometries there.
 - Select **Add Geometry** or **Edit** to use the same coordinate, DMS, GeoJSON
   and drawing tools described in [Field Slip geometries](fieldslips.md#field-slip-geometries).
-- The Locality Geometry accordion shows a map when at least one geometry is
-  explicitly recorded as EPSG:4326. OpenTopoMap is the default layer, with
+- The Locality Geometry accordion shows a map when the Locality or its related
+  Places or Field Slips have geometries explicitly recorded as EPSG:4326.
+  The Locality's own geometry is initially visible. Use the map's layer control
+  to show geometries of Places in the Locality and, for Collection Managers
+  and superusers, Field Slips linked through its accessions. Related layers
+  start hidden, even if the Locality has no mappable geometry.
+  OpenTopoMap is the default basemap, with
   OpenStreetMap available in the layer selector. Tile requests disclose the
   viewed area and visitor IP to the selected provider.
 - Locality geometries recorded as EPSG:4326 also appear on the geography map

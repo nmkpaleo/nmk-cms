@@ -21,12 +21,14 @@ signed-in users can view Place geometries. Collection Managers and superusers
 can add and edit them using the same coordinate, GeoJSON, and drawing tools as
 [Field Slip geometries](fieldslips.md#field-slip-geometries).
 
-For Collection Managers and superusers, the map also shows Field Slip
-geometries linked through accessions at the Place. Select **Include lower
-geography** to include finds linked to descendant Places. Field Slips not
-linked to an accession at those Places are not shown. Fossil points use a bone
-icon; other fossil shapes are purple dashed lines. Point to a shape to see its
-caption. Only geometries explicitly marked EPSG 4326 are mapped.
+The map initially shows the Place's own geometry. Use its layer control to show
+the Locality and, for Collection Managers and superusers, Field Slip geometries
+linked through accessions at the Place. Select **Include lower geography** to
+make descendant Place geometries and their linked finds available as well.
+Related layers start hidden, even if the Place has no mappable geometry. Field
+Slips not linked to an accession at those Places are not shown. Fossil points
+use a bone icon; other fossil shapes are purple dashed lines. Point to a shape
+to see its caption. Only geometries explicitly marked EPSG 4326 are mapped.
 
 The map uses OpenTopoMap by default, with OpenStreetMap available in the layer
 selector. Tile requests disclose the viewed area and visitor IP to the

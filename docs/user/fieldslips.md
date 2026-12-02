@@ -34,7 +34,11 @@ OpenStreetMap. Mapping libraries load from unpkg.com. OpenTopoMap tiles are
 available up to zoom level 17 and enlarged at higher zoom levels.
 Both maps show a metric scale that updates when you zoom.
 Point to a geometry on the detail map to see its type, main status, and any
-recorded certainty and source. An empty drawing map opens centered on Kenya;
+recorded certainty and source. The detail map initially shows the Field Slip's
+own geometry; Collection Managers and superusers can use the layer control to
+show Localities and Places of linked accessions. These related layers start
+hidden, even if the Field Slip has no mappable geometry.
+An empty drawing map opens centered on Kenya;
 existing geometries are shown at their recorded location.
 Tile requests disclose the viewed area and visitor IP to the selected tile provider.
 Map pages send the site's origin (not the page path) as the referrer required

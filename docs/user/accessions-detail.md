@@ -12,12 +12,14 @@ The accession detail page provides a comprehensive overview of a single accessio
 
 The Accession overview links to its Locality and, when recorded, its Site or
 Collecting Area. Below General comment, the Geography map shows geometries of
-that Locality and Site. Collection Managers and superusers also see geometries
-of Field Slips linked directly to the accession. Hover over a shape to identify
-its source. Use the Locality or Place link to manage its geometry.
+that Locality and Site by default. Collection Managers and superusers can use
+the map layer control to show geometries of Field Slips linked directly to the
+accession; that layer starts hidden. Each available geometry layer can be
+selected independently. Hover over a shape to identify its source. Use the
+Locality or Place link to manage its geometry.
 
 Only geometries explicitly recorded as EPSG:4326 are mapped; other or unknown
-coordinate systems are not converted. If no visible geometry can be mapped,
+coordinate systems are not converted. If no available geometry can be mapped,
 the page displays a message instead. OpenTopoMap is the default layer, with
 OpenStreetMap available in the layer selector. Tile requests disclose the
 viewed area and visitor IP to the selected provider.

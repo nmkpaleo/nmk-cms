@@ -243,7 +243,7 @@ class PlaceGeometryTests(TestCase):
         )
         self.geometry(self.locality, is_main=False, srs_epsg=None)
         self.geometry(self.locality, is_main=False, srs_epsg=32737)
-        self.geometry(self.place)
+        place_geometry = self.geometry(self.place)
         for user in (self.viewer, self.manager):
             with self.subTest(user=user.username):
                 self.client.force_login(user)
@@ -251,7 +251,14 @@ class PlaceGeometryTests(TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
                 entries = response.context["map_geometries"]
-                self.assertEqual([entry["geometry"] for entry in entries], [main.geometry, other.geometry])
+                self.assertEqual(
+                    [entry["geometry"] for entry in entries],
+                    [main.geometry, other.geometry, place_geometry.geometry],
+                )
+                self.assertEqual(
+                    [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
+                    [("own", True), ("place", False)],
+                )
                 self.assertIn("Source: <Field notes>", entries[0]["caption"])
                 self.assertContains(response, 'id="locality-geometry-accordion" open')
                 self.assertContains(response, 'id="locality-geometry-map"')
@@ -261,6 +268,110 @@ class PlaceGeometryTests(TestCase):
                 self.assertLess(content.index("fieldslip_geometry_basemap.js"), content.index("fieldslip_geometry_map.js"))
         self.client.logout()
         self.assertEqual(self.client.get(reverse("locality_detail", args=[self.locality.pk])).status_code, 302)
+
+    def test_locality_related_layers_respect_links_and_permissions(self):
+        self.geometry(self.place)
+        self.geometry(self.child)
+        self.geometry(self.other, srs_epsg=32737)
+        slip = self.slip("LOCAL-FIND", self.place, 20)
+        self.geometry(slip)
+        duplicate = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=21,
+        )
+        AccessionFieldSlip.objects.create(accession=duplicate, fieldslip=slip)
+        unrelated_locality = Locality.objects.create(abbreviation="UL", name="Unrelated")
+        unrelated_place = Place.objects.create(locality=unrelated_locality, name="Unrelated place")
+        self.geometry(unrelated_place)
+        unrelated_slip = FieldSlip.objects.create(
+            field_number="UNRELATED-FIND", verbatim_taxon="Test", verbatim_element="Bone",
+        )
+        self.geometry(unrelated_slip)
+        unrelated_accession = Accession.objects.create(
+            collection=self.collection, specimen_prefix=unrelated_locality, specimen_no=22,
+        )
+        AccessionFieldSlip.objects.create(accession=unrelated_accession, fieldslip=unrelated_slip)
+        url = reverse("locality_detail", args=[self.locality.pk])
+        self.client.force_login(self.manager)
+        response = self.client.get(url)
+        entries = response.context["map_geometries"]
+        self.assertEqual([entry["layer"] for entry in entries], ["place", "place", "fieldslip"])
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
+            [("place", False), ("fieldslip", False)],
+        )
+        self.assertContains(response, 'id="locality-geometry-map"')
+        self.assertEqual(sum("LOCAL-FIND" in entry["caption"] for entry in entries), 1)
+        self.assertNotContains(response, "UNRELATED-FIND")
+        self.assertNotContains(response, "Unrelated place")
+        self.client.force_login(self.viewer)
+        response = self.client.get(url)
+        self.assertEqual([entry["layer"] for entry in response.context["map_geometries"]], ["place", "place"])
+        self.assertNotContains(response, "LOCAL-FIND")
+
+    def test_place_related_layers_follow_lower_geography(self):
+        self.geometry(self.place)
+        self.geometry(self.locality)
+        self.geometry(self.child)
+        self.geometry(self.other)
+        slip = self.slip("CHILD-LAYER-FIND", self.child, 23)
+        self.geometry(slip)
+        self.client.force_login(self.manager)
+        url = reverse("place_detail", args=[self.place.pk])
+        direct = self.client.get(url)
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in direct.context["map_layers"]],
+            [("own", True), ("locality", False)],
+        )
+        expanded = self.client.get(url, {"lower_geography": "1"})
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in expanded.context["map_layers"]],
+            [("own", True), ("locality", False), ("place", False), ("fieldslip", False)],
+        )
+        captions = [entry["caption"] for entry in expanded.context["map_geometries"]]
+        self.assertTrue(any("Place Child" in caption for caption in captions))
+        self.assertTrue(any("CHILD-LAYER-FIND" in caption for caption in captions))
+        self.assertFalse(any("Place Other" in caption for caption in captions))
+        self.client.force_login(self.viewer)
+        viewer = self.client.get(url, {"lower_geography": "1"})
+        self.assertNotContains(viewer, "CHILD-LAYER-FIND")
+        self.assertNotIn("fieldslip", [layer["id"] for layer in viewer.context["map_layers"]])
+
+    def test_fieldslip_related_layers_are_deduplicated_and_manager_only(self):
+        slip = self.slip("RELATED-SLIP", self.place, 24)
+        self.geometry(self.locality)
+        self.geometry(self.place)
+        duplicate = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality,
+            specimen_no=25, site=self.place,
+        )
+        AccessionFieldSlip.objects.create(accession=duplicate, fieldslip=slip)
+        self.geometry(self.other)
+        self.client.force_login(self.manager)
+        response = self.client.get(reverse("fieldslip_detail", args=[slip.pk]))
+        self.assertContains(response, 'id="fieldslip-geometry-map"')
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
+            [("locality", False), ("place", False)],
+        )
+        self.assertEqual(
+            [entry["layer"] for entry in response.context["map_geometries"]],
+            ["locality", "place"],
+        )
+        self.assertNotContains(response, "Place Other")
+        set_current_user(self.manager)
+        self.geometry(slip)
+        response = self.client.get(reverse("fieldslip_detail", args=[slip.pk]))
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
+            [("own", True), ("locality", False), ("place", False)],
+        )
+        curator = get_user_model().objects.create_user(username="fieldslip-layer-curator")
+        curator.groups.add(Group.objects.get_or_create(name="Curators")[0])
+        self.client.force_login(curator)
+        self.assertNotContains(
+            self.client.get(reverse("fieldslip_detail", args=[slip.pk])),
+            'id="fieldslip-map-data"',
+        )
 
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_locality_map_is_absent_when_no_geometry_can_be_mapped(self):
@@ -304,6 +415,10 @@ class PlaceGeometryTests(TestCase):
         self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
         entries = response.context["map_geometries"]
         self.assertEqual([entry["kind"] for entry in entries], ["locality", "place", "fieldslip", "fieldslip"])
+        self.assertEqual(
+            [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
+            [("locality", True), ("place", True), ("fieldslip", False)],
+        )
         self.assertEqual(
             [entry["geometry"] for entry in entries],
             [locality_geometry.geometry, place_geometry.geometry, slip_geometry.geometry, second_geometry.geometry],
@@ -360,6 +475,7 @@ class PlaceGeometryTests(TestCase):
         response = self.client.get(url)
         self.assertContains(response, 'id="accession-map-data"')
         self.assertEqual(response.context["map_geometries"][0]["kind"], "fieldslip")
+        self.assertEqual(response.context["map_layers"][0]["visible"], False)
 
     def test_qc_preview_does_not_link_unsaved_accession_or_show_map(self):
         preview = PreviewAccession(

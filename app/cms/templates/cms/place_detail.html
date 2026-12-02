@@ -83,7 +83,8 @@
                     <div id="place-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Place geometry map' %}"></div>
                     <p id="place-map-error" role="status"></p>
                     {{ map_geometries|json_script:"place-map-data" }}
-                    <p class="w3-small">{% trans "Main Place geometries are blue; other Place geometries are orange." %}{% if can_edit_geometry %} {% trans "Fossil finds are purple, with a bone icon for points." %}{% endif %}</p>
+                    {{ map_layers|json_script:"place-map-layers" }}
+                    <p class="w3-small">{% trans "Use the map layer control to show related geometries. Localities are teal; main Place geometries are blue and other Place geometries are orange." %}{% if can_edit_geometry %} {% trans "Fossil finds are purple, with a bone icon for points." %}{% endif %}</p>
                   {% endif %}
                   <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
                 </div>

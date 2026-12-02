@@ -22,5 +22,5 @@ window.addFieldSlipBaseLayers = (map, message, errorText) => {
         }
     });
     topographic.addTo(map);
-    L.control.layers({ OpenTopoMap: topographic, OpenStreetMap: street }).addTo(map);
+    return L.control.layers({ OpenTopoMap: topographic, OpenStreetMap: street }).addTo(map);
 };

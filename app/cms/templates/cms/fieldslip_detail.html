@@ -63,13 +63,14 @@
                 <summary>{% trans "Field Slip Geometry" %}</summary>
                 <div class="w3-container w3-padding">
                   {% include "cms/partials/geometry_list.html" with geometry_owner=fieldslip geometry_add_route="fieldslip_geometry_add" geometry_detail_route="fieldslip_geometry_detail" geometry_edit_route="fieldslip_geometry_edit" %}
-                  {% if can_edit_geometry and geometries %}
+                  {% if can_edit_geometry %}
                     {% if map_geometries %}
                       <h3 class="w3-large">{% trans "Geometry map" %}</h3>
                       <div id="fieldslip-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Field Slip geometry map' %}"></div>
                       <p id="fieldslip-map-error" role="status"></p>
                       {{ map_geometries|json_script:"fieldslip-map-data" }}
-                      <p class="w3-small">{% trans "Main geometries are blue; other geometries are orange." %}</p>
+                      {{ map_layers|json_script:"fieldslip-map-layers" }}
+                      <p class="w3-small">{% trans "Use the map layer control to show related Localities and Places. Localities are teal; main Field Slip and Place geometries are blue and others are orange." %}</p>
                     {% endif %}
                     <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
                   {% endif %}
