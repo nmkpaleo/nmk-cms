@@ -8,6 +8,20 @@ The accession detail page provides a comprehensive overview of a single accessio
 - **Lower region:** References, Media, and Comments occupy the lower half of the page. They remain stacked vertically in the order listed so long tables continue to scroll independently of the summary content.
 - **Action buttons:** Management buttons (for example **Add specimen**, **Add reference**, **Add comment**) remain aligned with their headings and continue to honour the existing permission checks for collection managers and superusers.
 
+## Geography map
+
+The Accession overview links to its Locality and, when recorded, its Site or
+Collecting Area. Below General comment, the Geography map shows geometries of
+that Locality and Site. Collection Managers and superusers also see geometries
+of Field Slips linked directly to the accession. Hover over a shape to identify
+its source. Use the Locality or Place link to manage its geometry.
+
+Only geometries explicitly recorded as EPSG:4326 are mapped; other or unknown
+coordinate systems are not converted. If no visible geometry can be mapped,
+the page displays a message instead. OpenTopoMap is the default layer, with
+OpenStreetMap available in the layer selector. Tile requests disclose the
+viewed area and visitor IP to the selected provider.
+
 ## Media hover preview
 
 - Hovering or focusing the thumbnail in the Media table now opens a large preview panel. On large screens the panel centres itself and doubles the preview width (up to 720&nbsp;px) so curators can read labels without leaving the page.

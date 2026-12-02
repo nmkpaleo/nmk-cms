@@ -1,7 +1,7 @@
 {% extends "base_generic.html" %}
 {% load i18n static %}
 
-{% block title %}{% if place %}{% trans "Edit Place Geometry" %}{% else %}{% trans "Edit Field Slip Geometry" %}{% endif %}{% endblock %}
+{% block title %}{% if locality %}{% trans "Edit Locality Geometry" %}{% elif place %}{% trans "Edit Place Geometry" %}{% else %}{% trans "Edit Field Slip Geometry" %}{% endif %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
 <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.css" integrity="sha256-oN+OD2MB+fcddyssYZE7uQlK4HNf0iI8zRrs2HHqJQw=" crossorigin="anonymous">
@@ -9,7 +9,7 @@
 {% block content %}
 <main class="w3-container w3-margin-top w3-margin-bottom">
   <h1>{% if form.instance.pk %}{% trans "Edit Geometry" %}{% else %}{% trans "Add Geometry" %}{% endif %}</h1>
-  <p>{% if place %}{% blocktrans with name=place.name %}Place {{ name }}{% endblocktrans %}{% else %}{% blocktrans with number=fieldslip.field_number %}Field Slip {{ number }}{% endblocktrans %}{% endif %}</p>
+  <p>{% if locality %}{% blocktrans with name=locality.name %}Locality {{ name }}{% endblocktrans %}{% elif place %}{% blocktrans with name=place.name %}Place {{ name }}{% endblocktrans %}{% else %}{% blocktrans with number=fieldslip.field_number %}Field Slip {{ number }}{% endblocktrans %}{% endif %}</p>
   <form method="post" class="w3-container w3-card-4 w3-white w3-round-large w3-padding-large">
     {% csrf_token %}
     {{ form.non_field_errors }}
@@ -110,7 +110,7 @@
     <datalist id="suggestions-georeference_sources"><option value="GPS"><option value="Field notes"><option value="Topographic map"><option value="Satellite imagery"></datalist>
     <p>
       <button type="submit" class="w3-button w3-blue w3-round">{% trans "Save Geometry" %}</button>
-      {% if place %}<a href="{% url 'place_detail' place.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% else %}<a href="{% url 'fieldslip_detail' fieldslip.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% endif %}
+      {% if locality %}<a href="{% url 'locality_detail' locality.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% elif place %}<a href="{% url 'place_detail' place.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% else %}<a href="{% url 'fieldslip_detail' fieldslip.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% endif %}
     </p>
   </form>
 </main>

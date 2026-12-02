@@ -15,3 +15,11 @@ Collection managers can review and update locality information within the CMS.
 ## Editing a Locality
 - Select the edit icon on a locality to update the abbreviation, name, or geological time values.
 - Save your changes. New localities must be added by an administrator.
+
+## Locality Geometry
+- Signed-in users can view the Locality Geometry list on the locality page.
+  Collection Managers and superusers can add or edit geometries there.
+- Select **Add Geometry** or **Edit** to use the same coordinate, DMS, GeoJSON
+  and drawing tools described in [Field Slip geometries](fieldslips.md#field-slip-geometries).
+- Locality geometries recorded as EPSG:4326 also appear on the geography map
+  of associated accessions.

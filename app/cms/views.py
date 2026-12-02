@@ -2334,6 +2334,18 @@ def _geometry_map_entry(geometry: Geometry) -> dict[str, Any]:
     }
 
 
+def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry) -> dict[str, Any]:
+    entry = _geometry_map_entry(geometry)
+    entry["kind"] = "fieldslip"
+    entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
+        "number": fieldslip.field_number,
+        "taxon": fieldslip.verbatim_taxon,
+        "element": fieldslip.verbatim_element,
+        "geometry": entry["caption"],
+    }
+    return entry
+
+
 class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
     object: FieldSlip
     model = FieldSlip
@@ -2437,7 +2449,33 @@ def place_geometry_edit(request, pk, geometry_id=None):
     return _geometry_edit(request, place, geometry_id)
 
 
-def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place, geometry_id: int | None) -> HttpResponse:
+@login_required
+def locality_geometry_detail(request: HttpRequest, pk: int, geometry_id: int) -> HttpResponse:
+    locality = get_object_or_404(Locality, pk=pk)
+    geometry = get_object_or_404(locality.geometries, pk=geometry_id)
+    return render(request, "cms/fieldslip_geometry_detail.html", {
+        "locality": locality,
+        "geometry": geometry,
+        "can_edit_geometry": is_collection_manager(request.user),
+    })
+
+
+@login_required
+@user_passes_test(is_collection_manager)
+def locality_geometry_edit(
+    request: HttpRequest, pk: int, geometry_id: int | None = None,
+) -> HttpResponse:
+    locality = get_object_or_404(Locality, pk=pk)
+    return _geometry_edit(request, locality, geometry_id)
+
+
+def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place | Locality, geometry_id: int | None) -> HttpResponse:
+    if isinstance(owner, Locality):
+        owner_name, detail_route = "locality", "locality_detail"
+    elif isinstance(owner, Place):
+        owner_name, detail_route = "place", "place_detail"
+    else:
+        owner_name, detail_route = "fieldslip", "fieldslip_detail"
     geometry = (
         get_object_or_404(owner.geometries, pk=geometry_id)
         if geometry_id is not None
@@ -2455,11 +2493,11 @@ def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place, geometry_id: 
     )
     if request.method == "POST" and form.is_valid():
         form.save()
-        return redirect("place_detail" if isinstance(owner, Place) else "fieldslip_detail", pk=owner.pk)
+        return redirect(detail_route, pk=owner.pk)
     response = render(
         request,
         "cms/fieldslip_geometry_form.html",
-        {"place" if isinstance(owner, Place) else "fieldslip": owner, "form": form},
+        {owner_name: owner, "form": form},
     )
     response["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
@@ -2505,6 +2543,12 @@ class AccessionDetailView(DetailView):
     template_name = 'cms/accession_detail.html'
     context_object_name = 'accession'
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get(self, request, *args, **kwargs):
         requested = get_object_or_404(Accession.objects.select_related("merged_into"), pk=kwargs["pk"])
         if requested.merged_into_id:
@@ -2527,10 +2571,18 @@ class AccessionDetailView(DetailView):
         else:
             filtered = qs.filter(is_published=True)
 
+        fieldslip_links = AccessionFieldSlip.objects.select_related("fieldslip")
+        if is_collection_manager(user):
+            fieldslip_links = fieldslip_links.prefetch_related(
+                Prefetch(
+                    "fieldslip__geometries",
+                    queryset=Geometry.objects.filter(srs_epsg=4326).order_by("-is_main", "pk"),
+                )
+            )
         return prefetch_accession_related(filtered).prefetch_related(
             Prefetch(
                 'fieldslip_links',
-                queryset=AccessionFieldSlip.objects.select_related('fieldslip'),
+                queryset=fieldslip_links,
             ),
             Prefetch(
                 'specimen_geologies',
@@ -2557,6 +2609,25 @@ class AccessionDetailView(DetailView):
         geologies = list(accession.specimen_geologies.all())
         comments = list(accession.comments.all())
         accession_rows = list(accession.accessionrow_set.all())
+
+        map_geometries = []
+        for owner, kind, label in (
+            (accession.specimen_prefix, "locality", _("Locality")),
+            (accession.site, "place", _("Place")),
+        ):
+            if owner is not None:
+                for geometry in owner.geometries.filter(srs_epsg=4326).order_by("-is_main", "pk"):
+                    entry = _geometry_map_entry(geometry)
+                    entry["kind"] = kind
+                    entry["caption"] = _("%(kind)s %(name)s | %(geometry)s") % {
+                        "kind": label, "name": owner.name, "geometry": entry["caption"],
+                    }
+                    map_geometries.append(entry)
+        if is_collection_manager(self.request.user):
+            for link in related_fieldslips:
+                for geometry in link.fieldslip.geometries.all():
+                    map_geometries.append(_fieldslip_geometry_map_entry(link.fieldslip, geometry))
+        context["map_geometries"] = map_geometries
 
         (
             first_identifications,
@@ -5305,6 +5376,7 @@ class LocalityPrintView(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 class LocalityDetailView(DetailView):
+    object: Locality
     model = Locality
     template_name = 'cms/locality_detail.html'
     context_object_name = 'locality'
@@ -5312,6 +5384,8 @@ class LocalityDetailView(DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
+        context["geometries"] = list(self.object.geometries.order_by("-is_main", "pk"))
+        context["can_edit_geometry"] = is_collection_manager(user)
         accessions = self.object.accession_set.all()
         can_view_restricted = user.is_authenticated and (
             user.is_superuser
@@ -5419,15 +5493,7 @@ class PlaceDetailView(DetailView):
             )
             for slip in slips:
                 for geometry in slip.geometries.all():
-                    entry = _geometry_map_entry(geometry)
-                    entry["kind"] = "fieldslip"
-                    entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
-                        "number": slip.field_number,
-                        "taxon": slip.verbatim_taxon,
-                        "element": slip.verbatim_element,
-                        "geometry": entry["caption"],
-                    }
-                    context["map_geometries"].append(entry)
+                    context["map_geometries"].append(_fieldslip_geometry_map_entry(slip, geometry))
         return context
 
 

@@ -17,12 +17,12 @@
           </tr>
           <tr>
             <th scope="row">{% trans "Locality" %}</th>
-            <td>{{ accession.specimen_prefix }}</td>
+            <td>{% if not preview_mode and accession.specimen_prefix.pk %}<a href="{% url 'locality_detail' accession.specimen_prefix.pk %}">{{ accession.specimen_prefix }}</a>{% else %}{{ accession.specimen_prefix }}{% endif %}</td>
           </tr>
           <tr>
             <th scope="row">{% trans "Site / Collecting Area" %}</th>
             <td id="accession-preview-site-area">
-              {% if accession.site_area %}{{ accession.site_area }}{% elif accession.site %}{{ accession.site }}{% else %}—{% endif %}
+              {% if accession.site_area %}{{ accession.site_area }}{% elif accession.site %}{% if not preview_mode %}<a href="{% url 'place_detail' accession.site.pk %}">{{ accession.site }}</a>{% else %}{{ accession.site }}{% endif %}{% else %}—{% endif %}
             </td>
           </tr>
           <tr>
@@ -41,6 +41,22 @@
             <th scope="row">{% trans "General comment" %}</th>
             <td>{{ accession.comment|default:"—" }}</td>
           </tr>
+          {% if not preview_mode %}
+            <tr id="accession-geography-row">
+              <th scope="row">{% trans "Geography" %}</th>
+              <td>
+                {% if map_geometries %}
+                  <div id="accession-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Accession geography map' %}"></div>
+                  <p id="accession-map-error" role="status"></p>
+                  {{ map_geometries|json_script:"accession-map-data" }}
+                  <p class="w3-small">{% trans "Locality geometries are teal; main Place geometries are blue and other Place geometries are orange. Field Slip finds, when visible, are purple." %}</p>
+                  <noscript><p>{% trans "The map requires JavaScript." %}</p></noscript>
+                {% else %}
+                  <span>{% trans "No mappable geometry recorded." %}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endif %}
         </tbody>
       </table>
     </div>

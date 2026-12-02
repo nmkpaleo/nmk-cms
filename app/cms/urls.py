@@ -50,6 +50,8 @@ from cms.views import (
     LocalityDetailView,
     locality_create,
     locality_edit,
+    locality_geometry_detail,
+    locality_geometry_edit,
     PlaceListView,
     PlaceDetailView,
     place_create,
@@ -214,6 +216,9 @@ urlpatterns = [
     path('localities/new/', locality_create, name='locality_create'),
     path('localities/<int:pk>/', LocalityDetailView.as_view(), name='locality_detail'),
     path('localities/<int:pk>/edit/', locality_edit, name='locality_edit'),
+    path('localities/<int:pk>/geometries/new/', locality_geometry_edit, name='locality_geometry_add'),
+    path('localities/<int:pk>/geometries/<int:geometry_id>/', locality_geometry_detail, name='locality_geometry_detail'),
+    path('localities/<int:pk>/geometries/<int:geometry_id>/edit/', locality_geometry_edit, name='locality_geometry_edit'),
 
     path('places/', PlaceListView.as_view(), name='place_list'),
     path('places/new/', place_create, name='place_create'),

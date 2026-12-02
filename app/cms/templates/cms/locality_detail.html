@@ -58,6 +58,16 @@
               <td>{{ locality.comment }}</td>
             </tr>
           {% endif %}
+          <tr id="locality-geometry-accordion-row">
+            <td colspan="2">
+              <details id="locality-geometry-accordion" {% if geometries %}open{% endif %}>
+                <summary>{% trans "Locality Geometry" %}</summary>
+                <div class="w3-container w3-padding">
+                  {% include "cms/partials/geometry_list.html" with geometry_owner=locality geometry_add_route="locality_geometry_add" geometry_detail_route="locality_geometry_detail" geometry_edit_route="locality_geometry_edit" %}
+                </div>
+              </details>
+            </td>
+          </tr>
         </tbody>
       </table>
     </div>

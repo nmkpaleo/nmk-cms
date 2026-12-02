@@ -1,6 +1,7 @@
 from crum import set_current_user
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import AnonymousUser, Group
+from django.template.loader import render_to_string
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
@@ -15,6 +16,7 @@ from cms.models import (
     PlaceRelation,
     PlaceType,
 )
+from cms.qc.preview import PreviewAccession
 
 
 class PlaceGeometryTests(TestCase):
@@ -173,3 +175,159 @@ class PlaceGeometryTests(TestCase):
         response = self.client.get(reverse("place_detail", args=[self.place.pk]))
         self.assertNotContains(response, 'id="place-map-data"')
         self.assertNotContains(response, "ONLY-FIND")
+
+    def test_manager_can_add_and_edit_locality_geometry(self):
+        other = Locality.objects.create(abbreviation="OP", name="Other locality")
+        self.client.force_login(self.manager)
+        url = reverse("locality_detail", args=[self.locality.pk])
+        empty = self.client.get(url)
+        self.assertContains(empty, 'id="locality-geometry-accordion"')
+        self.assertNotContains(empty, 'id="locality-geometry-accordion" open')
+        self.assertContains(empty, reverse("locality_geometry_add", args=[self.locality.pk]))
+
+        add_url = reverse("locality_geometry_add", args=[self.locality.pk])
+        page = self.client.get(add_url)
+        self.assertContains(page, "Edit Locality Geometry")
+        self.assertEqual(page["Referrer-Policy"], "strict-origin-when-cross-origin")
+        data = {
+            "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+            "latitude": "-1.3", "longitude": "36.8", "srs_epsg": "4326",
+        }
+        response = self.client.post(add_url, data)
+        self.assertRedirects(response, url)
+        geometry = self.locality.geometries.get()
+        self.assertEqual(geometry.geometry["coordinates"], [36.8, -1.3])
+        self.assertContains(self.client.get(url), 'id="locality-geometry-accordion" open')
+
+        edit_url = reverse("locality_geometry_edit", args=[self.locality.pk, geometry.pk])
+        data["longitude"] = "36.9"
+        self.assertRedirects(self.client.post(edit_url, data), url)
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.geometry["coordinates"], [36.9, -1.3])
+        for route in ("locality_geometry_detail", "locality_geometry_edit"):
+            self.assertEqual(self.client.get(reverse(route, args=[other.pk, geometry.pk])).status_code, 404)
+
+    def test_locality_geometry_viewing_and_editing_permissions(self):
+        geometry = self.geometry(self.locality)
+        curator = get_user_model().objects.create_user(username="locality-curator")
+        curator.groups.add(Group.objects.get_or_create(name="Curators")[0])
+        superuser = get_user_model().objects.create_superuser(username="locality-superuser")
+        detail_url = reverse("locality_geometry_detail", args=[self.locality.pk, geometry.pk])
+        edit_url = reverse("locality_geometry_edit", args=[self.locality.pk, geometry.pk])
+        add_url = reverse("locality_geometry_add", args=[self.locality.pk])
+        for user in (self.viewer, curator):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(reverse("locality_detail", args=[self.locality.pk]))
+                self.assertContains(response, detail_url)
+                self.assertNotContains(response, add_url)
+                self.assertNotContains(response, edit_url)
+                self.assertContains(self.client.get(detail_url), "Locality Geometry")
+                self.assertNotContains(self.client.get(detail_url), edit_url)
+                self.assertEqual(self.client.post(add_url, {}).status_code, 302)
+                self.assertEqual(self.client.post(edit_url, {}).status_code, 302)
+        self.client.force_login(superuser)
+        self.assertEqual(self.client.get(add_url).status_code, 200)
+        self.assertEqual(self.client.get(edit_url).status_code, 200)
+        self.client.logout()
+        self.assertEqual(self.client.get(detail_url).status_code, 302)
+        self.assertEqual(self.client.get(add_url).status_code, 302)
+
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
+    def test_accession_map_uses_only_direct_owners_and_wgs84_geometries(self):
+        slip = self.slip("DIRECT-FIND", self.place, 10)
+        accession = slip.accession_links.get().accession
+        accession.comment = "Accession geography comment"
+        accession.save()
+        locality_geometry = self.geometry(self.locality)
+        place_geometry = self.geometry(self.place)
+        self.geometry(self.locality, is_main=False, srs_epsg=None)
+        self.geometry(self.place, is_main=False, srs_epsg=32737)
+        slip_geometry = self.geometry(slip)
+        second = FieldSlip.objects.create(
+            field_number="SECOND-FIND", verbatim_taxon="Test taxon", verbatim_element="Bone",
+        )
+        AccessionFieldSlip.objects.create(accession=accession, fieldslip=second)
+        second_geometry = self.geometry(
+            second, geometry={"type": "Point", "coordinates": [37.1, -1.4]},
+        )
+        self.geometry(slip, is_main=False, srs_epsg=None)
+        unrelated = self.slip("OTHER-FIND", self.other, 11)
+        self.geometry(unrelated)
+        superuser = get_user_model().objects.create_superuser(username="accession-map-superuser")
+        self.client.force_login(self.manager)
+
+        response = self.client.get(reverse("accession_detail", args=[accession.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
+        entries = response.context["map_geometries"]
+        self.assertEqual([entry["kind"] for entry in entries], ["locality", "place", "fieldslip", "fieldslip"])
+        self.assertEqual(
+            [entry["geometry"] for entry in entries],
+            [locality_geometry.geometry, place_geometry.geometry, slip_geometry.geometry, second_geometry.geometry],
+        )
+        self.assertIn(f"Locality {self.locality.name}", entries[0]["caption"])
+        self.assertIn(f"Place {self.place.name}", entries[1]["caption"])
+        self.assertIn("DIRECT-FIND", entries[2]["caption"])
+        self.assertIn("SECOND-FIND", entries[3]["caption"])
+        self.assertFalse(any("OTHER-FIND" in entry["caption"] for entry in entries))
+        content = response.content.decode()
+        self.assertLess(content.index("Accession geography comment"), content.index('id="accession-geography-row"'))
+        self.assertContains(response, reverse("locality_detail", args=[self.locality.pk]))
+        self.assertContains(response, reverse("place_detail", args=[self.place.pk]))
+        self.assertContains(response, 'id="accession-map-data"')
+        self.assertContains(response, "fieldslip_geometry_map.js")
+        self.client.force_login(superuser)
+        superuser_response = self.client.get(reverse("accession_detail", args=[accession.pk]))
+        self.assertEqual(len(superuser_response.context["map_geometries"]), 4)
+
+    def test_accession_map_excludes_find_geometry_for_non_managers(self):
+        slip = self.slip("PRIVATE-FIND", self.place, 12)
+        accession = slip.accession_links.get().accession
+        Accession.objects.filter(pk=accession.pk).update(is_published=True)
+        self.geometry(self.locality)
+        self.geometry(self.place)
+        self.geometry(slip, geometry={"type": "Point", "coordinates": [37.987654, -1.987654]})
+        curator = get_user_model().objects.create_user(username="accession-map-curator")
+        curator.groups.add(Group.objects.get_or_create(name="Curators")[0])
+        for user in (self.viewer, curator):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(reverse("accession_detail", args=[accession.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    [entry["kind"] for entry in response.context["map_geometries"]],
+                    ["locality", "place"],
+                )
+                self.assertNotContains(response, "PRIVATE-FIND")
+                self.assertNotContains(response, "37.987654")
+
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
+    def test_accession_map_handles_missing_site_and_no_visible_geometry(self):
+        slip = self.slip("FIND-WITHOUT-SITE", None, 13)
+        accession = slip.accession_links.get().accession
+        Accession.objects.filter(pk=accession.pk).update(is_published=True)
+        self.geometry(slip)
+        url = reverse("accession_detail", args=[accession.pk])
+        self.client.force_login(self.viewer)
+        response = self.client.get(url)
+        self.assertEqual(response["Referrer-Policy"], "same-origin")
+        self.assertContains(response, "No mappable geometry recorded.")
+        self.assertNotContains(response, 'id="accession-map-data"')
+        self.client.force_login(self.manager)
+        response = self.client.get(url)
+        self.assertContains(response, 'id="accession-map-data"')
+        self.assertEqual(response.context["map_geometries"][0]["kind"], "fieldslip")
+
+    def test_qc_preview_does_not_link_unsaved_accession_or_show_map(self):
+        preview = PreviewAccession(
+            collection_abbr="PG", prefix_obj="Unresolved locality", specimen_no=14,
+            site_area="Unresolved site", type_status=None, comment=None, accessioned_by=None,
+        )
+        content = render_to_string("cms/partials/accession_preview_panel.html", {
+            "accession": preview, "preview_mode": True, "user": AnonymousUser(),
+            "taxonomy": {},
+        })
+        self.assertIn("Unresolved locality", content)
+        self.assertIn("Unresolved site", content)
+        self.assertNotIn('id="accession-geography-row"', content)
