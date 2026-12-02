@@ -28,33 +28,53 @@
     <div id="geometry-dms-fields" hidden>
       <fieldset>
         <legend>{% trans "Latitude in degrees, minutes and seconds" %}</legend>
-        <label for="geometry-latitude-degrees">{% trans "Degrees" %}</label>
-        <input id="geometry-latitude-degrees" class="w3-input w3-border" type="number" min="0" max="90" step="1" required disabled>
-        <label for="geometry-latitude-minutes">{% trans "Minutes" %}</label>
-        <input id="geometry-latitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
-        <label for="geometry-latitude-seconds">{% trans "Seconds" %}</label>
-        <input id="geometry-latitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
-        <label for="geometry-latitude-direction">{% trans "Hemisphere" %}</label>
-        <select id="geometry-latitude-direction" class="w3-select w3-border" required disabled>
-          <option value="">{% trans "Select hemisphere" %}</option>
-          <option value="N">{% trans "North" %}</option>
-          <option value="S">{% trans "South" %}</option>
-        </select>
+        <div class="w3-row-padding">
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-degrees">{% trans "Degrees" %}</label>
+            <input id="geometry-latitude-degrees" class="w3-input w3-border" type="number" min="0" max="90" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-minutes">{% trans "Minutes" %}</label>
+            <input id="geometry-latitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-seconds">{% trans "Seconds" %}</label>
+            <input id="geometry-latitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
+          </div>
+          <div class="w3-col s12 m3">
+            <label for="geometry-latitude-direction">{% trans "Hemisphere" %}</label>
+            <select id="geometry-latitude-direction" class="w3-select w3-border" required disabled>
+              <option value="">{% trans "Select hemisphere" %}</option>
+              <option value="N">{% trans "North" %}</option>
+              <option value="S">{% trans "South" %}</option>
+            </select>
+          </div>
+        </div>
       </fieldset>
       <fieldset>
         <legend>{% trans "Longitude in degrees, minutes and seconds" %}</legend>
-        <label for="geometry-longitude-degrees">{% trans "Degrees" %}</label>
-        <input id="geometry-longitude-degrees" class="w3-input w3-border" type="number" min="0" max="180" step="1" required disabled>
-        <label for="geometry-longitude-minutes">{% trans "Minutes" %}</label>
-        <input id="geometry-longitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
-        <label for="geometry-longitude-seconds">{% trans "Seconds" %}</label>
-        <input id="geometry-longitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
-        <label for="geometry-longitude-direction">{% trans "Hemisphere" %}</label>
-        <select id="geometry-longitude-direction" class="w3-select w3-border" required disabled>
-          <option value="">{% trans "Select hemisphere" %}</option>
-          <option value="E">{% trans "East" %}</option>
-          <option value="W">{% trans "West" %}</option>
-        </select>
+        <div class="w3-row-padding">
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-degrees">{% trans "Degrees" %}</label>
+            <input id="geometry-longitude-degrees" class="w3-input w3-border" type="number" min="0" max="180" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-minutes">{% trans "Minutes" %}</label>
+            <input id="geometry-longitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-seconds">{% trans "Seconds" %}</label>
+            <input id="geometry-longitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
+          </div>
+          <div class="w3-col s12 m3">
+            <label for="geometry-longitude-direction">{% trans "Hemisphere" %}</label>
+            <select id="geometry-longitude-direction" class="w3-select w3-border" required disabled>
+              <option value="">{% trans "Select hemisphere" %}</option>
+              <option value="E">{% trans "East" %}</option>
+              <option value="W">{% trans "West" %}</option>
+            </select>
+          </div>
+        </div>
       </fieldset>
     </div>
     {% include "includes/base_form_field.html" with field=form.latitude %}

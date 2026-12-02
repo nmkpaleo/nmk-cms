@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Support degrees, minutes, seconds, and hemisphere entry for Point geometries, converting to decimal degrees.
+- Support degrees, minutes, seconds, and hemisphere entry for Point geometries, with responsive side-by-side controls and conversion to decimal degrees.
 
 - Add Place geometry editing and maps, including linked Field Slip finds for Collection Managers.
 
