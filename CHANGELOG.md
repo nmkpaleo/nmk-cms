@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show mappable geometries on the Locality detail page.
+
 - Show a geography map on accession pages and add Locality Geometry management.
 
 - Support degrees, minutes, seconds, and hemisphere entry for Point geometries, with responsive side-by-side controls and conversion to decimal degrees.

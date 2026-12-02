@@ -5380,11 +5380,21 @@ class LocalityDetailView(DetailView):
     model = Locality
     template_name = 'cms/locality_detail.html'
     context_object_name = 'locality'
-    
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         context["geometries"] = list(self.object.geometries.order_by("-is_main", "pk"))
+        context["map_geometries"] = [
+            _geometry_map_entry(geometry)
+            for geometry in context["geometries"] if geometry.srs_epsg == 4326
+        ]
         context["can_edit_geometry"] = is_collection_manager(user)
         accessions = self.object.accession_set.all()
         can_view_restricted = user.is_authenticated and (

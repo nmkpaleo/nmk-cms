@@ -234,6 +234,48 @@ class PlaceGeometryTests(TestCase):
         self.assertEqual(self.client.get(add_url).status_code, 302)
 
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
+    def test_locality_map_shows_wgs84_geometry_to_signed_in_users(self):
+        main = self.geometry(self.locality, georeference_sources="<Field notes>")
+        other = self.geometry(
+            self.locality, is_main=False,
+            geometry={"type": "LineString", "coordinates": [[36.8, -1.3], [36.9, -1.4]]},
+            geometry_type="LineString",
+        )
+        self.geometry(self.locality, is_main=False, srs_epsg=None)
+        self.geometry(self.locality, is_main=False, srs_epsg=32737)
+        self.geometry(self.place)
+        for user in (self.viewer, self.manager):
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(reverse("locality_detail", args=[self.locality.pk]))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
+                entries = response.context["map_geometries"]
+                self.assertEqual([entry["geometry"] for entry in entries], [main.geometry, other.geometry])
+                self.assertIn("Source: <Field notes>", entries[0]["caption"])
+                self.assertContains(response, 'id="locality-geometry-accordion" open')
+                self.assertContains(response, 'id="locality-geometry-map"')
+                self.assertContains(response, 'id="locality-map-data"')
+                self.assertNotContains(response, "Source: <Field notes>")
+                content = response.content.decode()
+                self.assertLess(content.index("fieldslip_geometry_basemap.js"), content.index("fieldslip_geometry_map.js"))
+        self.client.logout()
+        self.assertEqual(self.client.get(reverse("locality_detail", args=[self.locality.pk])).status_code, 302)
+
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
+    def test_locality_map_is_absent_when_no_geometry_can_be_mapped(self):
+        empty = Locality.objects.create(abbreviation="EM", name="Empty locality")
+        self.geometry(self.locality, srs_epsg=None)
+        self.client.force_login(self.viewer)
+        for locality in (empty, self.locality):
+            with self.subTest(locality=locality.name):
+                response = self.client.get(reverse("locality_detail", args=[locality.pk]))
+                self.assertEqual(response["Referrer-Policy"], "same-origin")
+                self.assertNotContains(response, 'id="locality-geometry-map"')
+                self.assertNotContains(response, "fieldslip_geometry_map.js")
+                self.assertContains(response, "Only geometries explicitly recorded as EPSG:4326")
+
+    @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_accession_map_uses_only_direct_owners_and_wgs84_geometries(self):
         slip = self.slip("DIRECT-FIND", self.place, 10)
         accession = slip.accession_links.get().accession

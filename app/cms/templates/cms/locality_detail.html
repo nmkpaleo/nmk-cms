@@ -1,5 +1,11 @@
 {% extends "base_generic.html" %}
-{% load i18n user_tags %}
+{% load i18n static user_tags %}
+
+{% block extra_head %}
+  {% if map_geometries %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  {% endif %}
+{% endblock %}
 
 {% block title %}{% blocktrans %}Locality {{ locality.abbreviation }}{% endblocktrans %}{% endblock %}
 
@@ -64,6 +70,15 @@
                 <summary>{% trans "Locality Geometry" %}</summary>
                 <div class="w3-container w3-padding">
                   {% include "cms/partials/geometry_list.html" with geometry_owner=locality geometry_add_route="locality_geometry_add" geometry_detail_route="locality_geometry_detail" geometry_edit_route="locality_geometry_edit" %}
+                  {% if map_geometries %}
+                    <h3 class="w3-large">{% trans "Geometry map" %}</h3>
+                    <div id="locality-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Locality geometry map' %}"></div>
+                    <p id="locality-map-error" role="status"></p>
+                    {{ map_geometries|json_script:"locality-map-data" }}
+                    <p class="w3-small">{% trans "Main geometries are blue; other geometries are orange." %}</p>
+                    <noscript><p>{% trans "The map requires JavaScript." %}</p></noscript>
+                  {% endif %}
+                  <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
                 </div>
               </details>
             </td>
@@ -110,4 +125,12 @@
 </main>
 {% endblock %}
 
+{% block extra_scripts %}
+  {{ block.super }}
+  {% if map_geometries %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
+    <script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>
+  {% endif %}
+{% endblock %}
 

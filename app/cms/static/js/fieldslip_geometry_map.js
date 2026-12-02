@@ -1,7 +1,8 @@
 (() => {
     const element = document.getElementById("place-geometry-map") ||
         document.getElementById("fieldslip-geometry-map") ||
-        document.getElementById("accession-geometry-map");
+        document.getElementById("accession-geometry-map") ||
+        document.getElementById("locality-geometry-map");
     const prefix = element ? element.id.replace("-geometry-map", "") : "";
     const accordion = document.getElementById(`${prefix}-geometry-accordion`);
     if (!element || !window.L || !window.addFieldSlipBaseLayers) {
