@@ -15,7 +15,10 @@ when records exist and lists the main geometry first.
    Degrees and minutes must be whole numbers; seconds may be fractional.
    Minutes and seconds must be less than 60, and both must be zero at 90
    degrees latitude or 180 degrees longitude. GeoJSON stores longitude before
-   latitude.
+   latitude. For Arc 1960 geographic coordinates select EPSG `4210`; for
+   Arc 1960 UTM, choose **Easting and northing** and enter metres with the
+   appropriate EPSG code: `21036` (36S), `21037` (37S), `21096` (36N),
+   or `21097` (37N).
 3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
    to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
    select **Use drawn geometry**, and then save.
@@ -23,9 +26,16 @@ when records exist and lists the main geometry first.
    metadata only when known. Suggestions can be replaced with custom values.
    The first geometry must be main; making another one main transfers the flag.
 
-Map drawing and the detail-page map use WGS 84 decimal degrees and show only
-records explicitly marked EPSG 4326. Unknown or projected coordinates are
-never transformed; edit them using GeoJSON. Complex geometries that cannot be
+Map drawing uses WGS 84 decimal degrees and requires EPSG 4326; drawing
+projected or Arc 1960 geographic coordinates is not supported. Detail maps
+also show the Arc 1960 systems listed above, using EPSG operation 1284 to
+convert a copy to WGS 84 for display. This transformation is intended for
+Kenya onshore and has an approximately 6 m stated accuracy; the map caption
+identifies converted records and includes original Point coordinates. The
+automatic check uses approximate geographic bounds, so confirm that each
+location is onshore and within Kenya before relying on the map. Outside-area
+or failed conversions are reported, not plotted. Unknown and other coordinate
+systems are not mapped. Complex geometries that cannot be
 safely edited on the map, including geometries with extra coordinate dimensions
 or additional GeoJSON properties, remain editable in GeoJSON. Changing an existing
 geometry's type or EPSG requires confirmation and does not convert coordinates.
@@ -52,6 +62,10 @@ remain available without it. Existing verbatim Field Slip coordinates are not
 modified.
 The DMS entry option requires JavaScript; decimal coordinate entry remains
 available without it.
+
+EPSG `21037` is Arc 1960 / UTM zone 37S, with central meridian 39°E and
+false northing 10,000,000 m. A system with central meridian 36°E and false
+northing 1,000,000 m is not EPSG 21037 and must not be labelled as such.
 
 ## Sedimentary fields and page placement
 

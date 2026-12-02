@@ -81,6 +81,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.core.exceptions import PermissionDenied
 from .taxonomy.combined import TaxonomySyncService
 from .taxon_identity import normalize_taxon_label, parse_taxon_label
+from .geometry_projection import ARC1960_EPSGS, MAP_EPSGS, GeometryProjectionError, geometry_for_map
 
 User = get_user_model()
 
@@ -2313,7 +2314,13 @@ def _with_fieldslip_sedimentary_related(queryset):
     ).select_related("matrix_grain_size")
 
 
-def _geometry_map_entry(geometry: Geometry) -> dict[str, Any]:
+def _geometry_map_entry(geometry: Geometry, failures: list[int]) -> dict[str, Any] | None:
+    try:
+        mapped_geometry = geometry_for_map(geometry.geometry, geometry.srs_epsg)
+    except GeometryProjectionError as exc:
+        logging.getLogger(__name__).warning("Could not map geometry %s: %s", geometry.pk, exc)
+        failures.append(geometry.pk)
+        return None
     caption = _("Geometry #%(id)s: %(type)s") % {
         "id": geometry.pk,
         "type": geometry.geometry["type"],
@@ -2328,15 +2335,25 @@ def _geometry_map_entry(geometry: Geometry) -> dict[str, Any]:
         caption += _(" | Source: %(source)s") % {
             "source": geometry.georeference_sources,
         }
+    if geometry.srs_epsg in ARC1960_EPSGS:
+        caption += _(" | EPSG:%(epsg)s; converted for display (approximately 6 m)") % {
+            "epsg": geometry.srs_epsg,
+        }
+        if geometry.geometry["type"] == "Point":
+            caption += _(" | Original coordinates: %(coordinates)s") % {
+                "coordinates": ", ".join(str(value) for value in geometry.geometry["coordinates"][:2]),
+            }
     return {
-        "geometry": geometry.geometry,
+        "geometry": mapped_geometry,
         "is_main": geometry.is_main,
         "caption": caption,
     }
 
 
-def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry) -> dict[str, Any]:
-    entry = _geometry_map_entry(geometry)
+def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry, failures: list[int]) -> dict[str, Any] | None:
+    entry = _geometry_map_entry(geometry, failures)
+    if entry is None:
+        return None
     entry["kind"] = "fieldslip"
     entry["layer"] = "fieldslip"
     entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
@@ -2349,10 +2366,12 @@ def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry) -> d
 
 
 def _geographic_geometry_map_entry(
-    owner: Locality | Place, geometry: Geometry, kind: str,
-) -> dict[str, Any]:
+    owner: Locality | Place, geometry: Geometry, kind: str, failures: list[int],
+) -> dict[str, Any] | None:
     label = {"locality": _("Locality"), "place": _("Place")}[kind]
-    entry = _geometry_map_entry(geometry)
+    entry = _geometry_map_entry(geometry, failures)
+    if entry is None:
+        return None
     entry.update(kind=kind, layer=kind)
     entry["caption"] = _("%(kind)s %(name)s | %(geometry)s") % {
         "kind": label, "name": owner.name, "geometry": entry["caption"],
@@ -2360,29 +2379,31 @@ def _geographic_geometry_map_entry(
     return entry
 
 
-def _related_geometry_map_entries(owners: models.QuerySet, kind: str) -> list[dict[str, Any]]:
-    owners = owners.filter(geometries__srs_epsg=4326).distinct().prefetch_related(
+def _related_geometry_map_entries(owners: models.QuerySet, kind: str, failures: list[int]) -> list[dict[str, Any]]:
+    owners = owners.filter(geometries__srs_epsg__in=MAP_EPSGS).distinct().prefetch_related(
         Prefetch(
             "geometries",
-            queryset=Geometry.objects.filter(srs_epsg=4326).order_by("-is_main", "pk"),
+            queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"),
         )
     )
     return [
-        _geographic_geometry_map_entry(owner, geometry, kind)
+        entry
         for owner in owners for geometry in owner.geometries.all()
+        if (entry := _geographic_geometry_map_entry(owner, geometry, kind, failures)) is not None
     ]
 
 
-def _related_fieldslip_map_entries(slips: models.QuerySet) -> list[dict[str, Any]]:
-    slips = slips.filter(geometries__srs_epsg=4326).distinct().prefetch_related(
+def _related_fieldslip_map_entries(slips: models.QuerySet, failures: list[int]) -> list[dict[str, Any]]:
+    slips = slips.filter(geometries__srs_epsg__in=MAP_EPSGS).distinct().prefetch_related(
         Prefetch(
             "geometries",
-            queryset=Geometry.objects.filter(srs_epsg=4326).order_by("-is_main", "pk"),
+            queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"),
         )
     )
     return [
-        _fieldslip_geometry_map_entry(slip, geometry)
+        entry
         for slip in slips for geometry in slip.geometries.all()
+        if (entry := _fieldslip_geometry_map_entry(slip, geometry, failures)) is not None
     ]
 
 
@@ -2461,18 +2482,19 @@ class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
         context["geometries"] = geometries
         context["can_edit_geometry"] = is_collection_manager(user)
         if context["can_edit_geometry"]:
+            failures = context["map_projection_errors"] = []
             map_geometries = [
-                _geometry_map_entry(geometry)
-                for geometry in geometries if geometry.srs_epsg == 4326
+                entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
+                if (entry := _geometry_map_entry(geometry, failures)) is not None
             ]
             linked_owner_ids = list(accessions.values_list("specimen_prefix_id", "site_id"))
             locality_ids = {locality_id for locality_id, _ in linked_owner_ids if locality_id}
             place_ids = {place_id for _, place_id in linked_owner_ids if place_id}
             map_geometries.extend(_related_geometry_map_entries(
-                Locality.objects.filter(pk__in=locality_ids), "locality",
+                Locality.objects.filter(pk__in=locality_ids), "locality", failures,
             ))
             map_geometries.extend(_related_geometry_map_entries(
-                Place.objects.filter(pk__in=place_ids), "place",
+                Place.objects.filter(pk__in=place_ids), "place", failures,
             ))
             context["map_geometries"] = map_geometries
             context["map_layers"] = _geometry_map_layers(map_geometries, _("This Field Slip"))
@@ -2649,7 +2671,7 @@ class AccessionDetailView(DetailView):
             fieldslip_links = fieldslip_links.prefetch_related(
                 Prefetch(
                     "fieldslip__geometries",
-                    queryset=Geometry.objects.filter(srs_epsg=4326).order_by("-is_main", "pk"),
+                    queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"),
                 )
             )
         return prefetch_accession_related(filtered).prefetch_related(
@@ -2684,17 +2706,22 @@ class AccessionDetailView(DetailView):
         accession_rows = list(accession.accessionrow_set.all())
 
         map_geometries = []
+        failures = context["map_projection_errors"] = []
         for owner, kind in (
             (accession.specimen_prefix, "locality"),
             (accession.site, "place"),
         ):
             if owner is not None:
-                for geometry in owner.geometries.filter(srs_epsg=4326).order_by("-is_main", "pk"):
-                    map_geometries.append(_geographic_geometry_map_entry(owner, geometry, kind))
+                for geometry in owner.geometries.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"):
+                    entry = _geographic_geometry_map_entry(owner, geometry, kind, failures)
+                    if entry is not None:
+                        map_geometries.append(entry)
         if is_collection_manager(self.request.user):
             for link in related_fieldslips:
                 for geometry in link.fieldslip.geometries.all():
-                    map_geometries.append(_fieldslip_geometry_map_entry(link.fieldslip, geometry))
+                    entry = _fieldslip_geometry_map_entry(link.fieldslip, geometry, failures)
+                    if entry is not None:
+                        map_geometries.append(entry)
         context["map_geometries"] = map_geometries
         context["map_layers"] = _geometry_map_layers(map_geometries, None, accession=True)
 
@@ -5460,19 +5487,20 @@ class LocalityDetailView(DetailView):
         context = super().get_context_data(**kwargs)
         user = self.request.user
         context["geometries"] = list(self.object.geometries.order_by("-is_main", "pk"))
+        failures = context["map_projection_errors"] = []
         context["map_geometries"] = [
-            _geometry_map_entry(geometry)
-            for geometry in context["geometries"] if geometry.srs_epsg == 4326
+            entry for geometry in context["geometries"] if geometry.srs_epsg in MAP_EPSGS
+            if (entry := _geometry_map_entry(geometry, failures)) is not None
         ]
         context["can_edit_geometry"] = is_collection_manager(user)
         context["map_geometries"].extend(_related_geometry_map_entries(
-            Place.objects.filter(locality=self.object), "place",
+            Place.objects.filter(locality=self.object), "place", failures,
         ))
         if context["can_edit_geometry"]:
             context["map_geometries"].extend(_related_fieldslip_map_entries(
                 FieldSlip.objects.filter(
                     accession_links__accession__specimen_prefix=self.object,
-                )
+                ), failures
             ))
         context["map_layers"] = _geometry_map_layers(
             context["map_geometries"], _("This Locality"),
@@ -5566,19 +5594,20 @@ class PlaceDetailView(DetailView):
         geometries = list(self.object.geometries.order_by("-is_main", "pk"))
         context["geometries"] = geometries
         context["can_edit_geometry"] = can_manage_places(self.request.user)
+        failures = context["map_projection_errors"] = []
         context["map_geometries"] = [
-            _geometry_map_entry(geometry)
-            for geometry in geometries if geometry.srs_epsg == 4326
+            entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
+            if (entry := _geometry_map_entry(geometry, failures)) is not None
         ]
         context["map_geometries"].extend(_related_geometry_map_entries(
-            Locality.objects.filter(pk=self.object.locality_id), "locality",
+            Locality.objects.filter(pk=self.object.locality_id), "locality", failures,
         ))
         context["map_geometries"].extend(_related_geometry_map_entries(
-            Place.objects.filter(pk__in=place_ids - {self.object.pk}), "place",
+            Place.objects.filter(pk__in=place_ids - {self.object.pk}), "place", failures,
         ))
         if context["can_edit_geometry"]:
             context["map_geometries"].extend(_related_fieldslip_map_entries(
-                FieldSlip.objects.filter(accession_links__accession__site_id__in=place_ids)
+                FieldSlip.objects.filter(accession_links__accession__site_id__in=place_ids), failures
             ))
         context["map_layers"] = _geometry_map_layers(
             context["map_geometries"], _("This Place"),

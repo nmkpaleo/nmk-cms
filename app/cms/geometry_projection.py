@@ -1,0 +1,99 @@
+"""Convert supported Arc 1960 geometries for map display without changing stored data."""
+
+import math
+from functools import lru_cache
+from typing import Any
+
+from pyproj import CRS
+from pyproj.exceptions import ProjError
+from pyproj.transformer import Transformer, TransformerGroup
+
+ARC1960_GEOGRAPHIC_EPSG = 4210
+ARC1960_PROJECTED_EPSGS = (21036, 21037, 21096, 21097)
+ARC1960_EPSGS = (ARC1960_GEOGRAPHIC_EPSG, *ARC1960_PROJECTED_EPSGS)
+MAP_EPSGS = (4326, *ARC1960_EPSGS)
+
+
+class GeometryProjectionError(ValueError):
+    """The geometry cannot safely be displayed with the supported transformation."""
+
+
+@lru_cache(maxsize=len(ARC1960_EPSGS))
+def _kenya_transformer(epsg: int) -> Transformer:
+    try:
+        group = TransformerGroup(
+            CRS.from_epsg(epsg), CRS.from_epsg(4326),
+            always_xy=True, allow_ballpark=False,
+        )
+        for transformer in group.transformers:
+            if any(
+                operation.to_json_dict().get("id") == {"authority": "EPSG", "code": 1284}
+                for operation in transformer.operations or ()
+            ):
+                # TransformerGroup results are not thread-safe; reconstruct the
+                # selected pipeline using Transformer's thread-local machinery.
+                return Transformer.from_pipeline(transformer.definition)
+    except ProjError as exc:
+        raise GeometryProjectionError("The Arc 1960 transformation is unavailable.") from exc
+    raise GeometryProjectionError("The Kenya Arc 1960 transformation is unavailable.")
+
+
+@lru_cache(maxsize=len(ARC1960_EPSGS))
+def _kenya_bounds(epsg: int) -> tuple[float, float, float, float]:
+    try:
+        area = CRS.from_epsg(epsg).area_of_use
+    except ProjError as exc:
+        raise GeometryProjectionError("The coordinate system is unavailable.") from exc
+    if area is None:
+        raise GeometryProjectionError("The coordinate system has no area of use.")
+    return (
+        max(33.9, area.west) - 0.01,
+        max(-4.72, area.south) - 0.01,
+        min(41.91, area.east) + 0.01,
+        min(4.63, area.north) + 0.01,
+    )
+
+
+def geometry_for_map(geometry: dict[str, Any], epsg: int | None) -> dict[str, Any]:
+    """Return WGS 84 map coordinates, using EPSG:1284 for Kenya-onshore Arc 1960."""
+    if epsg == 4326:
+        return geometry
+    if epsg not in ARC1960_EPSGS:
+        raise GeometryProjectionError("The coordinate system is not supported.")
+    transformer = _kenya_transformer(epsg)
+    west, south, east, north = _kenya_bounds(epsg)
+
+    def convert(coordinates: Any) -> list:
+        if not isinstance(coordinates, list) or not coordinates:
+            raise GeometryProjectionError("Invalid geometry coordinates.")
+        if isinstance(coordinates[0], (int, float)) and not isinstance(coordinates[0], bool):
+            try:
+                valid_position = len(coordinates) >= 2 and all(
+                    isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(value)
+                    for value in coordinates[:2]
+                )
+            except OverflowError as exc:
+                raise GeometryProjectionError("Invalid geometry position.") from exc
+            if not valid_position:
+                raise GeometryProjectionError("Invalid geometry position.")
+            if epsg == ARC1960_GEOGRAPHIC_EPSG and not (
+                -180 <= coordinates[0] <= 180 and -90 <= coordinates[1] <= 90
+            ):
+                raise GeometryProjectionError("Invalid Arc 1960 longitude or latitude.")
+            try:
+                longitude, latitude = transformer.transform(
+                    coordinates[0], coordinates[1], errcheck=True,
+                )
+            except (ProjError, TypeError, ValueError, OverflowError) as exc:
+                raise GeometryProjectionError("The coordinate could not be transformed.") from exc
+            if not math.isfinite(longitude) or not math.isfinite(latitude):
+                raise GeometryProjectionError("The transformed coordinate is not finite.")
+            if not (west <= longitude <= east and south <= latitude <= north):
+                raise GeometryProjectionError("The coordinate is outside the supported Kenya area.")
+            return [longitude, latitude, *coordinates[2:]]
+        return [convert(part) for part in coordinates]
+
+    if not isinstance(geometry, dict) or "type" not in geometry or "coordinates" not in geometry:
+        raise GeometryProjectionError("Invalid geometry.")
+    return {**geometry, "coordinates": convert(geometry["coordinates"])}

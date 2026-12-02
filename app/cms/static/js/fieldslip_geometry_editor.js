@@ -88,8 +88,12 @@
             const field = document.querySelector(`[data-field-name="${name}"]`);
             field.hidden = !point && !field.querySelector('[role="alert"]');
         }
+        for (const name of ["easting", "northing"]) {
+            const field = document.querySelector(`[data-field-name="${name}"]`);
+            field.hidden = mode.value !== "projected" && !field.querySelector('[role="alert"]');
+        }
         const geojsonField = document.querySelector('[data-field-name="geometry"]');
-        geojsonField.hidden = point && !geojsonField.querySelector('[role="alert"]');
+        geojsonField.hidden = mode.value !== "geojson" && !geojsonField.querySelector('[role="alert"]');
     }
 
     if (typeof window.geometryDmsToDecimal !== "function") {

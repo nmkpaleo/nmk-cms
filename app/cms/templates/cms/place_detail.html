@@ -74,7 +74,7 @@
           {% endif %}
           <tr id="place-geometry-accordion-row">
             <td colspan="2">
-              <details id="place-geometry-accordion" {% if geometries %}open{% endif %}>
+              <details id="place-geometry-accordion" {% if geometries or map_projection_errors %}open{% endif %}>
                 <summary>{% trans "Place Geometry" %}</summary>
                 <div class="w3-container w3-padding">
                   {% include "cms/partials/geometry_list.html" with geometry_owner=place geometry_add_route="place_geometry_add" geometry_detail_route="place_geometry_detail" geometry_edit_route="place_geometry_edit" %}
@@ -86,7 +86,7 @@
                     {{ map_layers|json_script:"place-map-layers" }}
                     <p class="w3-small">{% trans "Use the map layer control to show related geometries. Localities are teal; main Place geometries are blue and other Place geometries are orange." %}{% if can_edit_geometry %} {% trans "Fossil finds are purple, with a bone icon for points." %}{% endif %}</p>
                   {% endif %}
-                  <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
+                  {% include "cms/partials/geometry_map_projection_note.html" %}
                 </div>
               </details>
             </td>

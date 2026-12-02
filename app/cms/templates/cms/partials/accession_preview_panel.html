@@ -55,6 +55,7 @@
                 {% else %}
                   <span>{% trans "No mappable geometry recorded." %}</span>
                 {% endif %}
+                {% include "cms/partials/geometry_map_projection_note.html" %}
               </td>
             </tr>
           {% endif %}

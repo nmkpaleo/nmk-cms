@@ -384,7 +384,106 @@ class PlaceGeometryTests(TestCase):
                 self.assertEqual(response["Referrer-Policy"], "same-origin")
                 self.assertNotContains(response, 'id="locality-geometry-map"')
                 self.assertNotContains(response, "fieldslip_geometry_map.js")
-                self.assertContains(response, "Only geometries explicitly recorded as EPSG:4326")
+                self.assertContains(response, "Maps support EPSG:4326")
+
+    def test_arc1960_maps_and_find_permissions(self):
+        slip = self.slip("ARC-FIND", self.place, 42)
+        accession = slip.accession_links.get().accession
+        Accession.objects.filter(pk=accession.pk).update(is_published=True)
+        locality_geometry = self.geometry(self.locality, srs_epsg=4210)
+        place_geometry = self.geometry(
+            self.place, srs_epsg=21037,
+            geometry={"type": "Point", "coordinates": [250000, 9900000]},
+        )
+        slip_geometry = self.geometry(slip, srs_epsg=4210)
+        self.client.force_login(self.manager)
+        for route, pk in (
+            ("locality_detail", self.locality.pk),
+            ("place_detail", self.place.pk),
+            ("fieldslip_detail", slip.pk),
+            ("accession_detail", accession.pk),
+        ):
+            with self.subTest(route=route):
+                response = self.client.get(reverse(route, args=[pk]))
+                self.assertEqual(len(response.context["map_geometries"]), 3)
+                self.assertTrue(all("converted for display" in entry["caption"]
+                                    for entry in response.context["map_geometries"]))
+                self.assertFalse(response.context["map_projection_errors"])
+        for geometry in (locality_geometry, place_geometry, slip_geometry):
+            geometry.refresh_from_db()
+        self.assertEqual(place_geometry.geometry["coordinates"], [250000, 9900000])
+        self.client.force_login(self.viewer)
+        response = self.client.get(reverse("accession_detail", args=[accession.pk]))
+        self.assertEqual([entry["kind"] for entry in response.context["map_geometries"]],
+                         ["locality", "place"])
+        self.assertNotContains(response, "ARC-FIND")
+
+    def test_invalid_arc1960_conversion_is_visible_and_logged(self):
+        geometry = self.geometry(
+            self.locality, srs_epsg=4210,
+            geometry={"type": "Point", "coordinates": [30, 0]},
+        )
+        self.client.force_login(self.viewer)
+        with self.assertLogs("cms.views", level="WARNING"):
+            response = self.client.get(reverse("locality_detail", args=[self.locality.pk]))
+        self.assertEqual(response.context["map_geometries"], [])
+        self.assertContains(response, f"Could not display geometry IDs {geometry.pk}")
+
+    def test_related_projection_failure_opens_empty_geometry_accordion(self):
+        geometry = self.geometry(
+            self.place, srs_epsg=4210,
+            geometry={"type": "Point", "coordinates": [30, 0]},
+        )
+        self.client.force_login(self.viewer)
+        with self.assertLogs("cms.views", level="WARNING"):
+            response = self.client.get(reverse("locality_detail", args=[self.locality.pk]))
+        self.assertContains(response, 'id="locality-geometry-accordion" open')
+        self.assertContains(response, f"Could not display geometry IDs {geometry.pk}")
+
+    def test_arc1960_point_entry_preserves_original_coordinates(self):
+        self.client.force_login(self.manager)
+        url = reverse("place_geometry_add", args=[self.place.pk])
+        response = self.client.post(url, {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "easting": "250000", "northing": "9900000", "srs_epsg": "21037",
+        })
+        self.assertRedirects(response, reverse("place_detail", args=[self.place.pk]))
+        geometry = self.place.geometries.get()
+        self.assertEqual(geometry.geometry["coordinates"], [250000, 9900000])
+        geometry.geometry["coordinates"].append(12)
+        set_current_user(self.manager)
+        geometry.save()
+        edit_url = reverse("place_geometry_edit", args=[self.place.pk, geometry.pk])
+        self.assertEqual(self.client.get(edit_url).context["form"]["entry_mode"].value(), "projected")
+        response = self.client.post(edit_url, {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "easting": "260000", "northing": "9900000", "srs_epsg": "21037",
+        })
+        self.assertRedirects(response, reverse("place_detail", args=[self.place.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.geometry["coordinates"], [260000, 9900000, 12])
+        response = self.client.post(edit_url, {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "easting": "260000", "northing": "9900000", "srs_epsg": "21036",
+        })
+        self.assertFormError(response.context["form"], "confirm_crs_change",
+                             "Confirm the coordinate system change.")
+
+    def test_arc1960_geographic_point_entry_and_invalid_projected_crs(self):
+        self.client.force_login(self.manager)
+        url = reverse("place_geometry_add", args=[self.place.pk])
+        invalid = self.client.post(url, {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "easting": "250000", "northing": "9900000", "srs_epsg": "4326",
+        })
+        self.assertFormError(invalid.context["form"], "entry_mode",
+                             "Select a supported Arc 1960 UTM EPSG code.")
+        response = self.client.post(url, {
+            "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+            "latitude": "-1.3", "longitude": "36.8", "srs_epsg": "4210",
+        })
+        self.assertRedirects(response, reverse("place_detail", args=[self.place.pk]))
+        self.assertEqual(self.place.geometries.get().geometry["coordinates"], [36.8, -1.3])
 
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_accession_map_uses_only_direct_owners_and_wgs84_geometries(self):

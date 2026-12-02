@@ -5,6 +5,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 
+from cms.geometry_projection import GeometryProjectionError, _kenya_transformer, geometry_for_map
 from app.cms.models import (
     Collection,
     FieldSlip,
@@ -268,3 +269,86 @@ def test_geometry_rejects_negative_uncertainty(user, geometry_owners):
         geometry.full_clean()
 
     assert "coordinate_uncertainty_in_meters" in exc.value.message_dict
+
+
+@pytest.mark.parametrize(
+    "epsg,coordinates,expected",
+    [
+        (4210, [36.8, -1.3], [36.80083066, -1.30258646]),
+        (21036, [700000, 9900000], [34.79803382, -0.90698886]),
+        (21037, [250000, 9900000], [36.75448378, -0.90673656]),
+        (21096, [700000, 100000], [34.79803382, 0.90158141]),
+        (21097, [250000, 100000], [36.75448378, 0.90132911]),
+    ],
+)
+def test_kenyan_arc1960_map_control_points(epsg, coordinates, expected):
+    source = {"type": "Point", "coordinates": [*coordinates, 15], "source": "field notes"}
+    result = geometry_for_map(source, epsg)
+    assert result["coordinates"][:2] == pytest.approx(expected, abs=1e-7)
+    assert result["coordinates"][2] == 15
+    assert result["source"] == "field notes"
+    assert source["coordinates"] == [*coordinates, 15]
+
+
+def test_arc1960_map_conversion_handles_nested_shapes_without_mutating_source():
+    source = {
+        "type": "Polygon",
+        "coordinates": [[[36.8, -1.3, 5], [36.9, -1.3, 6], [36.8, -1.3, 5]]],
+    }
+    result = geometry_for_map(source, 4210)
+    assert result["coordinates"][0][0][:2] == pytest.approx([36.80083066, -1.30258646])
+    assert result["coordinates"][0][1][2] == 6
+    assert source["coordinates"][0][0] == [36.8, -1.3, 5]
+
+
+@pytest.mark.parametrize("geometry_type,coordinates", [
+    ("Point", [36.8, -1.3]),
+    ("MultiPoint", [[36.8, -1.3], [36.9, -1.4]]),
+    ("LineString", [[36.8, -1.3], [36.9, -1.4]]),
+    ("MultiLineString", [[[36.8, -1.3], [36.9, -1.4]]]),
+    ("Polygon", [[[36.8, -1.3], [36.9, -1.4], [36.8, -1.3]]]),
+    ("MultiPolygon", [[[[36.8, -1.3], [36.9, -1.4], [36.8, -1.3]]]]),
+])
+def test_arc1960_map_conversion_preserves_geometry_type(geometry_type, coordinates):
+    source = {"type": geometry_type, "coordinates": coordinates}
+    result = geometry_for_map(source, 4210)
+    position = result["coordinates"]
+    while isinstance(position[0], list):
+        position = position[0]
+    assert result["type"] == geometry_type
+    assert position == pytest.approx([36.80083066, -1.30258646], abs=1e-7)
+
+
+@pytest.mark.parametrize("epsg,coordinates", [
+    (4210, [-1.3, 36.8]),
+    (4210, [396.8, -1.3]),
+    (4210, [30, 0]),
+    (21037, [500000, 100000]),
+    (4210, [float("inf"), 0]),
+    (32737, [500000, 9900000]),
+])
+def test_map_rejects_unsupported_or_outside_area_coordinates(epsg, coordinates):
+    with pytest.raises(GeometryProjectionError):
+        geometry_for_map({"type": "Point", "coordinates": coordinates}, epsg)
+
+
+def test_arc1960_geographic_coordinates_obey_degree_ranges(user, geometry_owners):
+    set_current_user(user)
+    geometry = make_geometry(
+        geometry_owners[0], srs_epsg=4210,
+        geometry={"type": "Point", "coordinates": [500000, 0]},
+    )
+    with pytest.raises(ValidationError) as exc:
+        geometry.full_clean()
+    assert "geometry" in exc.value.message_dict
+
+
+def test_missing_kenya_operation_is_not_replaced_with_another(monkeypatch):
+    class NoTransformers:
+        transformers = []
+
+    _kenya_transformer.cache_clear()
+    monkeypatch.setattr("cms.geometry_projection.TransformerGroup", lambda *args, **kwargs: NoTransformers())
+    with pytest.raises(GeometryProjectionError, match="transformation is unavailable"):
+        geometry_for_map({"type": "Point", "coordinates": [36.8, -1.3]}, 4210)
+    _kenya_transformer.cache_clear()

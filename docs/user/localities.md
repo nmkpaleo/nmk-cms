@@ -22,7 +22,7 @@ Collection managers can review and update locality information within the CMS.
 - Select **Add Geometry** or **Edit** to use the same coordinate, DMS, GeoJSON
   and drawing tools described in [Field Slip geometries](fieldslips.md#field-slip-geometries).
 - The Locality Geometry accordion shows a map when the Locality or its related
-  Places or Field Slips have geometries explicitly recorded as EPSG:4326.
+  Places or Field Slips have supported WGS 84 or Kenyan Arc 1960 geometries.
   The Locality's own geometry is initially visible. Use the map's layer control
   to show geometries of Places in the Locality and, for Collection Managers
   and superusers, Field Slips linked through its accessions. Related layers
@@ -30,5 +30,5 @@ Collection managers can review and update locality information within the CMS.
   OpenTopoMap is the default basemap, with
   OpenStreetMap available in the layer selector. Tile requests disclose the
   viewed area and visitor IP to the selected provider.
-- Locality geometries recorded as EPSG:4326 also appear on the geography map
+- Supported Locality geometries also appear on the geography map
   of associated accessions.

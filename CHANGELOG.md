@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support Kenya onshore Arc 1960 Point entry and display on geometry maps while preserving original coordinates.
+
 - Show permitted Field Slip geometries by default on Accession maps.
 
 - Allow related Locality, Place and Field Slip geometry layers to be selected on detail maps.

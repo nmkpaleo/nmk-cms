@@ -66,7 +66,7 @@
           {% endif %}
           <tr id="locality-geometry-accordion-row">
             <td colspan="2">
-              <details id="locality-geometry-accordion" {% if geometries %}open{% endif %}>
+              <details id="locality-geometry-accordion" {% if geometries or map_projection_errors %}open{% endif %}>
                 <summary>{% trans "Locality Geometry" %}</summary>
                 <div class="w3-container w3-padding">
                   {% include "cms/partials/geometry_list.html" with geometry_owner=locality geometry_add_route="locality_geometry_add" geometry_detail_route="locality_geometry_detail" geometry_edit_route="locality_geometry_edit" %}
@@ -79,7 +79,7 @@
                     <p class="w3-small">{% trans "Use the map layer control to show Places and available Field Slips. Main Locality and Place geometries are blue; others are orange. Field Slip finds are purple." %}</p>
                     <noscript><p>{% trans "The map requires JavaScript." %}</p></noscript>
                   {% endif %}
-                  <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
+                  {% include "cms/partials/geometry_map_projection_note.html" %}
                 </div>
               </details>
             </td>

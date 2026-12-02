@@ -817,14 +817,14 @@ class Geometry(MergeMixin, BaseModel):
                 )
                 if positions is None:
                     errors["geometry"] = "Invalid GeoJSON coordinates."
-                elif self.srs_epsg in (None, 4326) and any(
+                elif self.srs_epsg in (None, 4326, 4210) and any(
                     not (-180 <= position[0] <= 180)
                     or not (-90 <= position[1] <= 90)
                     for position in positions
                 ):
                     errors["geometry"] = (
                         "Longitude and latitude must be within valid ranges "
-                        "for EPSG:4326 or an unknown coordinate system."
+                        "for EPSG:4326, EPSG:4210, or an unknown coordinate system."
                     )
 
         if self.geometry_type not in (None, ""):

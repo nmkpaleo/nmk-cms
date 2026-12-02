@@ -28,7 +28,8 @@ make descendant Place geometries and their linked finds available as well.
 Related layers start hidden, even if the Place has no mappable geometry. Field
 Slips not linked to an accession at those Places are not shown. Fossil points
 use a bone icon; other fossil shapes are purple dashed lines. Point to a shape
-to see its caption. Only geometries explicitly marked EPSG 4326 are mapped.
+to see its caption. Maps support WGS 84 and the Kenyan Arc 1960 systems
+described in the [coordinate guidance](fieldslips.md#field-slip-geometries).
 
 The map uses OpenTopoMap by default, with OpenStreetMap available in the layer
 selector. Tile requests disclose the viewed area and visitor IP to the

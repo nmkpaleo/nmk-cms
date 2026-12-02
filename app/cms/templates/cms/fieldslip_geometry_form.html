@@ -16,7 +16,7 @@
     {% include "includes/base_form_field.html" with field=form.is_main %}
     {% include "includes/base_form_field.html" with field=form.geometry_type %}
     {% include "includes/base_form_field.html" with field=form.entry_mode %}
-    <p>{% trans "For a Point, enter latitude and longitude in decimal degrees or degrees, minutes and seconds. For other types, choose GeoJSON and draw on the map or enter GeoJSON below." %}</p>
+    <p>{% trans "For a Point, enter latitude and longitude in degrees, or easting and northing for a supported Arc 1960 UTM system. Choose the correct EPSG code below. For other types, use GeoJSON or draw on the map." %}</p>
     <div id="geometry-coordinate-format" hidden>
       <label for="geometry-coordinate-format-select">{% trans "Coordinate format" %}</label>
       <select id="geometry-coordinate-format-select" class="w3-select w3-border">
@@ -79,6 +79,8 @@
     </div>
     {% include "includes/base_form_field.html" with field=form.latitude %}
     {% include "includes/base_form_field.html" with field=form.longitude %}
+    {% include "includes/base_form_field.html" with field=form.easting %}
+    {% include "includes/base_form_field.html" with field=form.northing %}
     {% include "includes/base_form_field.html" with field=form.geometry %}
     <section aria-labelledby="geometry-map-heading">
       <h2 id="geometry-map-heading" class="w3-large">{% trans "Draw on a map" %}</h2>
@@ -102,9 +104,9 @@
       {% include "includes/base_form_field.html" with field=form.confirm_type_change %}
       {% include "includes/base_form_field.html" with field=form.confirm_crs_change %}
     {% endif %}
-    <datalist id="suggestions-geodetic_datum"><option value="WGS 84"></datalist>
-    <datalist id="suggestions-coordinate_system"><option value="WGS 84"><option value="WGS 84 / UTM zone 36N"><option value="WGS 84 / UTM zone 36S"><option value="WGS 84 / UTM zone 37N"><option value="WGS 84 / UTM zone 37S"></datalist>
-    <datalist id="suggestions-srs_epsg"><option value="4326"><option value="32636"><option value="32736"><option value="32637"><option value="32737"></datalist>
+    <datalist id="suggestions-geodetic_datum"><option value="WGS 84"><option value="Arc 1960"></datalist>
+    <datalist id="suggestions-coordinate_system"><option value="WGS 84"><option value="Arc 1960"><option value="Arc 1960 / UTM zone 36N"><option value="Arc 1960 / UTM zone 36S"><option value="Arc 1960 / UTM zone 37N"><option value="Arc 1960 / UTM zone 37S"><option value="WGS 84 / UTM zone 36N"><option value="WGS 84 / UTM zone 36S"><option value="WGS 84 / UTM zone 37N"><option value="WGS 84 / UTM zone 37S"></datalist>
+    <datalist id="suggestions-srs_epsg"><option value="4326"><option value="4210"><option value="21036"><option value="21037"><option value="21096"><option value="21097"><option value="32636"><option value="32736"><option value="32637"><option value="32737"></datalist>
     <datalist id="suggestions-georeference_protocol"><option value="GPS"><option value="Digitised from map"><option value="Digitised from satellite imagery"><option value="Field notes"></datalist>
     <datalist id="suggestions-georeference_verification_status"><option value="Not verified"><option value="Verified"><option value="Needs review"></datalist>
     <datalist id="suggestions-georeference_sources"><option value="GPS"><option value="Field notes"><option value="Topographic map"><option value="Satellite imagery"></datalist>

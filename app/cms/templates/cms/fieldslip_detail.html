@@ -58,7 +58,7 @@
               <details
                 id="fieldslip-geometry-accordion"
                 class="fieldslip-geometry-accordion"
-                {% if geometries %}open{% endif %}
+                {% if geometries or map_projection_errors %}open{% endif %}
               >
                 <summary>{% trans "Field Slip Geometry" %}</summary>
                 <div class="w3-container w3-padding">
@@ -72,7 +72,7 @@
                       {{ map_layers|json_script:"fieldslip-map-layers" }}
                       <p class="w3-small">{% trans "Use the map layer control to show related Localities and Places. Localities are teal; main Field Slip and Place geometries are blue and others are orange." %}</p>
                     {% endif %}
-                    <p class="w3-small">{% trans "Only geometries explicitly recorded as EPSG:4326 can be shown on the map." %}</p>
+                    {% include "cms/partials/geometry_map_projection_note.html" %}
                   {% endif %}
                 </div>
               </details>

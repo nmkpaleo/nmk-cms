@@ -68,6 +68,7 @@ from .models import (
 
 import json
 
+from cms.geometry_projection import ARC1960_PROJECTED_EPSGS
 from cms.manual_import import (
     ManualImportError,
     import_manual_row,
@@ -1078,6 +1079,7 @@ class GeometryForm(BaseW3ModelForm):
     entry_mode = forms.ChoiceField(
         choices=[
             ("coordinates", _("Latitude and longitude")),
+            ("projected", _("Easting and northing")),
             ("geojson", _("GeoJSON")),
         ],
         label=_("Geometry entry"),
@@ -1090,6 +1092,8 @@ class GeometryForm(BaseW3ModelForm):
         required=False,
         label=_("Longitude (decimal degrees)"),
     )
+    easting = forms.DecimalField(required=False, label=_("Easting (metres)"))
+    northing = forms.DecimalField(required=False, label=_("Northing (metres)"))
     confirm_type_change = forms.BooleanField(
         required=False,
         label=_("I confirm replacing the existing geometry type"),
@@ -1138,14 +1142,19 @@ class GeometryForm(BaseW3ModelForm):
                 if value.get("type") == "Point":
                     coordinates = value.get("coordinates")
                     if isinstance(coordinates, list) and len(coordinates) >= 2:
-                        self.initial["longitude"], self.initial["latitude"] = (
-                            coordinates[:2]
-                        )
+                        if self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS:
+                            self.initial["easting"], self.initial["northing"] = coordinates[:2]
+                        else:
+                            self.initial["longitude"], self.initial["latitude"] = coordinates[:2]
             self.initial["entry_mode"] = (
-                "coordinates"
+                "projected"
                 if isinstance(value, dict)
                 and value.get("type") == "Point"
-                and self.instance.srs_epsg == 4326
+                and self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS
+                else "coordinates"
+                if isinstance(value, dict)
+                and value.get("type") == "Point"
+                and self.instance.srs_epsg in (4326, 4210)
                 else "geojson"
             )
         else:
@@ -1178,14 +1187,14 @@ class GeometryForm(BaseW3ModelForm):
                 self.add_error(
                     "entry_mode", _("Latitude and longitude entry is only for Points.")
                 )
-            if cleaned.get("srs_epsg") not in (None, 4326):
+            if cleaned.get("srs_epsg") not in (None, 4326, 4210):
                 self.add_error(
-                    "entry_mode", _("Use GeoJSON for non-WGS 84 coordinates.")
+                    "entry_mode", _("Latitude and longitude require EPSG:4326, EPSG:4210, or an unknown CRS.")
                 )
-            if self.instance.pk and self.original_srs_epsg != 4326:
+            if self.instance.pk and self.original_srs_epsg not in (4326, 4210):
                 self.add_error(
                     "entry_mode",
-                    _("Use GeoJSON to preserve coordinates with an unknown or non-WGS 84 CRS."),
+                    _("Use GeoJSON to preserve coordinates with an unknown or unsupported CRS."),
                 )
             latitude = cleaned.get("latitude")
             longitude = cleaned.get("longitude")
@@ -1210,6 +1219,32 @@ class GeometryForm(BaseW3ModelForm):
                 old_coordinates = value.get("coordinates")
                 extra = old_coordinates[2:] if isinstance(old_coordinates, list) else []
                 value["coordinates"] = [float(longitude), float(latitude), *extra]
+                cleaned["geometry"] = value
+        elif mode == "projected":
+            if geometry_type != "Point":
+                self.add_error("entry_mode", _("Easting and northing entry is only for Points."))
+            if cleaned.get("srs_epsg") not in ARC1960_PROJECTED_EPSGS:
+                self.add_error("entry_mode", _("Select a supported Arc 1960 UTM EPSG code."))
+            if self.instance.pk and self.original_srs_epsg not in ARC1960_PROJECTED_EPSGS:
+                self.add_error(
+                    "entry_mode",
+                    _("Use GeoJSON to preserve coordinates with an unknown or unsupported CRS."),
+                )
+            easting = cleaned.get("easting")
+            northing = cleaned.get("northing")
+            if easting is None and "easting" not in self.errors:
+                self.add_error("easting", _("Enter an easting."))
+            if northing is None and "northing" not in self.errors:
+                self.add_error("northing", _("Enter a northing."))
+            if easting is not None and northing is not None and geometry_type == "Point":
+                value = (
+                    dict(existing)
+                    if isinstance(existing, dict) and old_type == "Point"
+                    else {"type": "Point"}
+                )
+                old_coordinates = value.get("coordinates")
+                extra = old_coordinates[2:] if isinstance(old_coordinates, list) else []
+                value["coordinates"] = [float(easting), float(northing), *extra]
                 cleaned["geometry"] = value
         elif (
             mode == "geojson"
