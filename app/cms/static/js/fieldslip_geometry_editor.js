@@ -147,7 +147,8 @@
             return;
         }
         if (mode.value === "coordinates" && format.value === "dms" &&
-            Object.values(dms).some((fields) => Object.values(fields).some((field) => field.value)) &&
+            (element.dataset.existing === "yes" ||
+                Object.values(dms).some((fields) => Object.values(fields).some((field) => field.value))) &&
             (!latitude.value || !longitude.value)) {
             message.textContent = "Complete valid DMS coordinates before loading the map.";
             return;
