@@ -9,6 +9,17 @@
     const load = document.getElementById("geometry-load-map");
     const apply = document.getElementById("geometry-apply-map");
     const message = document.getElementById("geometry-map-message");
+    const formatContainer = document.getElementById("geometry-coordinate-format");
+    const format = document.getElementById("geometry-coordinate-format-select");
+    const dmsFields = document.getElementById("geometry-dms-fields");
+    const dmsStatus = document.getElementById("geometry-dms-status");
+    const dms = {};
+    for (const axis of ["latitude", "longitude"]) {
+        dms[axis] = {};
+        for (const part of ["degrees", "minutes", "seconds", "direction"]) {
+            dms[axis][part] = document.getElementById(`geometry-${axis}-${part}`);
+        }
+    }
     let map;
     let layers;
     let loadedType;
@@ -19,8 +30,60 @@
             .map((layer) => layer.toGeoJSON(false).geometry);
     }
 
+    function writeDms(axis, input) {
+        const fields = dms[axis];
+        fields.seconds.setCustomValidity("");
+        const limit = axis === "latitude" ? 90 : 180;
+        const number = Number(input.value);
+        if (!input.value.trim() || !Number.isFinite(number) || Math.abs(number) > limit) {
+            for (const field of Object.values(fields)) {
+                field.value = "";
+            }
+            return;
+        }
+        const absolute = Math.abs(number);
+        const degrees = Math.floor(absolute);
+        const minutes = Math.floor((absolute - degrees) * 60);
+        fields.degrees.value = degrees;
+        fields.minutes.value = minutes;
+        fields.seconds.value = ((absolute - degrees) * 60 - minutes) * 60;
+        const negative = number < 0 || Object.is(number, -0);
+        fields.direction.value = axis === "latitude"
+            ? (negative ? "S" : "N") : (negative ? "W" : "E");
+    }
+
+    function updateDms(axis, input) {
+        const fields = dms[axis];
+        const limit = axis === "latitude" ? 90 : 180;
+        const seconds = Number(fields.seconds.value);
+        const beyondLimit = Number(fields.degrees.value) === limit &&
+            (Number(fields.minutes.value) !== 0 || seconds !== 0);
+        fields.seconds.setCustomValidity(
+            fields.seconds.value && seconds >= 60
+                ? "Seconds must be less than 60."
+                : beyondLimit ? "Minutes and seconds must be zero at the coordinate limit." : "",
+        );
+        const value = window.geometryDmsToDecimal(
+            fields.degrees.value, fields.minutes.value, fields.seconds.value,
+            fields.direction.value, axis,
+        );
+        input.value = value === null ? "" : value;
+    }
+
     function updateFields() {
         const point = mode.value === "coordinates";
+        const canUseDms = point && type.value === "Point" &&
+            typeof window.geometryDmsToDecimal === "function";
+        const useDms = canUseDms && format.value === "dms";
+        formatContainer.hidden = !point || type.value !== "Point";
+        dmsFields.hidden = !useDms;
+        for (const fields of Object.values(dms)) {
+            for (const field of Object.values(fields)) {
+                field.disabled = !useDms;
+            }
+        }
+        latitude.readOnly = useDms;
+        longitude.readOnly = useDms;
         for (const name of ["latitude", "longitude"]) {
             const field = document.querySelector(`[data-field-name="${name}"]`);
             field.hidden = !point && !field.querySelector('[role="alert"]');
@@ -29,6 +92,23 @@
         geojsonField.hidden = point && !geojsonField.querySelector('[role="alert"]');
     }
 
+    if (typeof window.geometryDmsToDecimal !== "function") {
+        format.querySelector('option[value="dms"]').disabled = true;
+        dmsStatus.textContent = "DMS conversion could not be loaded. Enter decimal degrees instead.";
+    }
+    format.addEventListener("change", () => {
+        if (format.value === "dms") {
+            writeDms("latitude", latitude);
+            writeDms("longitude", longitude);
+        }
+        updateFields();
+    });
+    for (const [axis, input] of [["latitude", latitude], ["longitude", longitude]]) {
+        for (const field of Object.values(dms[axis])) {
+            field.addEventListener("input", () => updateDms(axis, input));
+            field.addEventListener("change", () => updateDms(axis, input));
+        }
+    }
     mode.addEventListener("change", updateFields);
     type.addEventListener("change", () => {
         if (type.value !== "Point") {
@@ -64,6 +144,12 @@
         }
         if (epsg.value !== "4326" || (element.dataset.existing === "yes" && element.dataset.originalEpsg !== "4326")) {
             message.textContent = "Map drawing requires an existing or new geometry explicitly recorded as EPSG 4326. Use GeoJSON for other or unknown coordinate systems.";
+            return;
+        }
+        if (mode.value === "coordinates" && format.value === "dms" &&
+            Object.values(dms).some((fields) => Object.values(fields).some((field) => field.value)) &&
+            (!latitude.value || !longitude.value)) {
+            message.textContent = "Complete valid DMS coordinates before loading the map.";
             return;
         }
         if (map && !window.confirm("Reloading the map discards any drawing not yet applied. Continue?")) {
@@ -118,6 +204,10 @@
         });
         map.on("pm:create", (event) => layers.addLayer(event.layer));
         if (value) {
+            if (loadedType === "Point" && mode.value === "coordinates" && format.value === "dms" &&
+                latitude.value && longitude.value) {
+                value.coordinates = [Number(longitude.value), Number(latitude.value)];
+            }
             try {
                 addGeometry(value);
             } catch (_error) {
@@ -161,6 +251,7 @@
             longitude.value = value.coordinates[0];
             latitude.value = value.coordinates[1];
             mode.value = "coordinates";
+            format.value = "decimal";
         } else {
             mode.value = "geojson";
         }

@@ -9,8 +9,13 @@ when records exist and lists the main geometry first.
 
 1. Select **Add Geometry**, or **Edit** beside an existing record.
 2. Select a geometry type. For a Point, choose latitude/longitude entry and
-   enter signed decimal degrees (south and west are negative). GeoJSON stores
-   longitude before latitude.
+   enter signed decimal degrees (south and west are negative), or select
+   **Degrees, minutes and seconds** and enter nonnegative values with a
+   hemisphere for each coordinate. The decimal fields update as you type.
+   Degrees and minutes must be whole numbers; seconds may be fractional.
+   Minutes and seconds must be less than 60, and both must be zero at 90
+   degrees latitude or 180 degrees longitude. GeoJSON stores longitude before
+   latitude.
 3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
    to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
    select **Use drawn geometry**, and then save.
@@ -41,6 +46,8 @@ Internet access and provider attribution are required. The
 apply to their respective layers; maps may be unavailable offline. Manual coordinate and GeoJSON entry
 remain available without it. Existing verbatim Field Slip coordinates are not
 modified.
+The DMS entry option requires JavaScript; decimal coordinate entry remains
+available without it.
 
 ## Sedimentary fields and page placement
 

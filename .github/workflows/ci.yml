@@ -60,5 +60,8 @@ jobs:
           --cov-report=xml
           --cov-fail-under=${COVERAGE_FAIL_UNDER}
 
+      - name: Run JavaScript tests
+        run: node --test tests/js/*.test.js
+
       - name: Run documentation tests
         run: python -m pytest tests/docs

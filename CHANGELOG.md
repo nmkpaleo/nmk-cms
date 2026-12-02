@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support degrees, minutes, seconds, and hemisphere entry for Point geometries, converting to decimal degrees.
+
 - Add Place geometry editing and maps, including linked Field Slip finds for Collection Managers.
 
 - Label Field Slip geometries on map hover, start empty drawing maps closer to Kenya, and leave new GeoJSON fields empty.

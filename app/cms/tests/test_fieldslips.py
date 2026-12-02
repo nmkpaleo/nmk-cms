@@ -265,6 +265,23 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
                 content = response.content.decode()
                 self.assertLess(content.index("fieldslip_geometry_basemap.js"), content.index(script))
 
+    def test_geometry_editor_keeps_decimal_fallback_and_loads_dms_converter(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-DMS")
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("fieldslip_geometry_add", args=[fieldslip.pk]))
+
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode()
+        self.assertLess(content.index("geometry_dms.js"), content.index("fieldslip_geometry_editor.js"))
+        self.assertRegex(content, r'<div id="geometry-dms-fields" hidden>')
+        self.assertRegex(
+            content,
+            r'<input id="geometry-latitude-degrees"[^>]*required disabled>',
+        )
+        self.assertContains(response, 'id="id_latitude"')
+        self.assertContains(response, 'id="id_longitude"')
+
     def test_empty_geometry_accordion_is_closed_and_between_location_and_aerial_photo(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-2")
         self.client.force_login(self.user)
