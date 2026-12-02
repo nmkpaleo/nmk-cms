@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show permitted Field Slip geometries by default on Accession maps.
+
 - Allow related Locality, Place and Field Slip geometry layers to be selected on detail maps.
 
 - Show mappable geometries on the Locality detail page.

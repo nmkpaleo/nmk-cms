@@ -417,7 +417,7 @@ class PlaceGeometryTests(TestCase):
         self.assertEqual([entry["kind"] for entry in entries], ["locality", "place", "fieldslip", "fieldslip"])
         self.assertEqual(
             [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
-            [("locality", True), ("place", True), ("fieldslip", False)],
+            [("locality", True), ("place", True), ("fieldslip", True)],
         )
         self.assertEqual(
             [entry["geometry"] for entry in entries],
@@ -475,7 +475,7 @@ class PlaceGeometryTests(TestCase):
         response = self.client.get(url)
         self.assertContains(response, 'id="accession-map-data"')
         self.assertEqual(response.context["map_geometries"][0]["kind"], "fieldslip")
-        self.assertEqual(response.context["map_layers"][0]["visible"], False)
+        self.assertEqual(response.context["map_layers"][0]["visible"], True)
 
     def test_qc_preview_does_not_link_unsaved_accession_or_show_map(self):
         preview = PreviewAccession(

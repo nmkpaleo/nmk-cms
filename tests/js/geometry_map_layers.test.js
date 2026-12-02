@@ -79,11 +79,11 @@ test("own geometry starts visible and related layers toggle independently", () =
     assert.equal(visible.members.has(control.overlays.Places), true);
 });
 
-test("accession defaults show locality and place, not field slips", () => {
-    const { control, visible } = initializeMap("accession", [
+test("accession defaults show all available layers and allow hiding field slips", () => {
+    const { map, control, visible } = initializeMap("accession", [
         { id: "locality", label: "Localities", visible: true },
         { id: "place", label: "Places", visible: true },
-        { id: "fieldslip", label: "Field Slips", visible: false },
+        { id: "fieldslip", label: "Field Slips", visible: true },
     ], [
         { layer: "locality", geometry: {}, caption: "Locality" },
         { layer: "place", geometry: {}, caption: "Place" },
@@ -91,6 +91,8 @@ test("accession defaults show locality and place, not field slips", () => {
     ]);
     assert.equal(visible.members.has(control.overlays.Localities), true);
     assert.equal(visible.members.has(control.overlays.Places), true);
+    assert.equal(visible.members.has(control.overlays["Field Slips"]), true);
+    map.handlers.overlayremove({ layer: control.overlays["Field Slips"] });
     assert.equal(visible.members.has(control.overlays["Field Slips"]), false);
 });
 

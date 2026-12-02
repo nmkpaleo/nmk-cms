@@ -2400,7 +2400,9 @@ def _geometry_map_layers(
         {
             "id": layer,
             "label": label,
-            "visible": layer == "own" or (accession and layer in {"locality", "place"}),
+            "visible": layer == "own" or (
+                accession and layer in {"locality", "place", "fieldslip"}
+            ),
         }
         for layer, label in options if layer in available
     ]
