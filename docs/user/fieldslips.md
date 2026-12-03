@@ -19,6 +19,11 @@ when records exist and lists the main geometry first.
    Arc 1960 UTM, choose **Easting and northing** and enter metres with the
    appropriate EPSG code: `21036` (36S), `21037` (37S), `21096` (36N),
    or `21097` (37N).
+   If the selected code is unsupported, the form suggests possible codes
+   based on the approximate Kenya map bounds, or says that none match those
+   bounds. This is a bounding box, not Kenya's exact border. More than one
+   code can match the same numbers: confirm the actual zone from the source
+   record or location; the suggestions do not identify it.
 3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
    to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
    select **Use drawn geometry**, and then save.

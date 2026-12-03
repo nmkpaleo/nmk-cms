@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Suggest possible Arc 1960 UTM EPSG codes for entered coordinates using approximate Kenya map bounds.
+
 - Guide geometry datum, coordinate system and EPSG selection while retaining unknown and custom metadata.
 
 - Support Kenya onshore Arc 1960 Point entry and display on geometry maps while preserving original coordinates.

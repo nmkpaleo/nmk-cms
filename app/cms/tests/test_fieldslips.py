@@ -5,6 +5,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 from crum import set_current_user
 from django.apps import apps
@@ -30,6 +31,7 @@ if not apps.ready:
 
 from cms.filters import FieldSlipFilter
 from cms.forms import GeometryForm
+from cms.geometry_projection import GeometryProjectionError
 from cms.models import (
     Accession,
     AccessionFieldSlip,
@@ -550,6 +552,73 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
             (21096, "Arc 1960", "Arc 1960 / UTM zone 36N"),
         )
         self.assertEqual(geometry.geometry["coordinates"], [700000, 100000])
+
+    def test_projected_entry_suggests_only_possible_kenya_map_codes(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-CANDIDATES")
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
+        base = {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "crs_mode": "guided", "guided_epsg": "4326",
+        }
+        cases = (
+            ("700000", "100000", ("EPSG:21096", "EPSG:21097"),
+             ("EPSG:21036", "EPSG:21037")),
+            ("700000", "9900000", ("EPSG:21036", "EPSG:21037"),
+             ("EPSG:21096", "EPSG:21097")),
+            ("250000", "100000", ("EPSG:21097",),
+             ("EPSG:21036", "EPSG:21037", "EPSG:21096")),
+        )
+        for easting, northing, expected, excluded in cases:
+            with self.subTest(easting=easting, northing=northing):
+                response = self.client.post(url, {
+                    **base, "easting": easting, "northing": northing,
+                })
+                error = str(response.context["form"].errors["entry_mode"])
+                for code in expected:
+                    self.assertIn(code, error)
+                for code in excluded:
+                    self.assertNotIn(code, error)
+                self.assertIn("approximate Kenya map area", error)
+                self.assertIn("Confirm the correct zone", error)
+                self.assertFalse(fieldslip.geometries.exists())
+
+        response = self.client.post(url, {
+            **base, "easting": "778590", "northing": "914830",
+        })
+        self.assertIn("None of the supported Arc 1960 UTM EPSG codes",
+                      str(response.context["form"].errors["entry_mode"]))
+        self.assertFalse(fieldslip.geometries.exists())
+
+        response = self.client.post(url, {
+            **base, "guided_epsg": "", "easting": "700000", "northing": "100000",
+        })
+        self.assertIn("EPSG:21096", str(response.context["form"].errors["entry_mode"]))
+        self.assertIn("guided_epsg", response.context["form"].errors)
+        self.assertFalse(fieldslip.geometries.exists())
+
+    def test_projected_entry_reports_missing_values_and_projection_failure(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-CANDIDATE-ERROR")
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
+        base = {
+            "is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+            "crs_mode": "guided", "guided_epsg": "4326",
+        }
+        response = self.client.post(url, {**base, "easting": "700000"})
+        errors = response.context["form"].errors
+        self.assertIn("northing", errors)
+        self.assertNotIn("None of the supported", str(errors["entry_mode"]))
+
+        with patch("cms.forms.possible_kenya_projected_epsgs",
+                   side_effect=GeometryProjectionError("unavailable")):
+            with self.assertLogs("cms.forms", level="ERROR"):
+                response = self.client.post(url, {
+                    **base, "easting": "700000", "northing": "100000",
+                })
+        self.assertIn("Could not check possible EPSG codes",
+                      str(response.context["form"].errors["entry_mode"]))
+        self.assertFalse(fieldslip.geometries.exists())
 
     def test_guided_crs_rejects_mismatched_or_incomplete_choices(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-MISMATCH")

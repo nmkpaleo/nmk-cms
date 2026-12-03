@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 import posixpath
 import re
 import zipfile
@@ -69,7 +70,12 @@ from .models import (
 
 import json
 
-from cms.geometry_projection import ARC1960_PROJECTED_EPSGS, MAP_EPSGS
+from cms.geometry_projection import (
+    ARC1960_PROJECTED_EPSGS,
+    MAP_EPSGS,
+    GeometryProjectionError,
+    possible_kenya_projected_epsgs,
+)
 from cms.manual_import import (
     ManualImportError,
     import_manual_row,
@@ -1334,17 +1340,36 @@ class GeometryForm(BaseW3ModelForm):
                 value["coordinates"] = [float(longitude), float(latitude), *extra]
                 cleaned["geometry"] = value
         elif mode == "projected":
+            easting = cleaned.get("easting")
+            northing = cleaned.get("northing")
             if geometry_type != "Point":
                 self.add_error("entry_mode", _("Easting and northing entry is only for Points."))
             if cleaned.get("srs_epsg") not in ARC1960_PROJECTED_EPSGS:
-                self.add_error("entry_mode", _("Select a supported Arc 1960 UTM EPSG code."))
+                message = _("Select a supported Arc 1960 UTM EPSG code.")
+                if easting is not None and northing is not None:
+                    try:
+                        candidates = possible_kenya_projected_epsgs(float(easting), float(northing))
+                    except GeometryProjectionError:
+                        logging.getLogger(__name__).exception("Could not check projected CRS candidates")
+                        message = _("Could not check possible EPSG codes. Contact an administrator.")
+                    else:
+                        if candidates:
+                            message = _(
+                                "Select a supported Arc 1960 UTM EPSG code. Possible codes "
+                                "within the approximate Kenya map area: %(codes)s. "
+                                "Confirm the correct zone from the source or location."
+                            ) % {"codes": ", ".join(f"EPSG:{code}" for code in candidates)}
+                        else:
+                            message = _(
+                                "None of the supported Arc 1960 UTM EPSG codes place these "
+                                "coordinates within the approximate Kenya map area."
+                            )
+                self.add_error("entry_mode", message)
             if self.instance.pk and self.original_srs_epsg not in ARC1960_PROJECTED_EPSGS:
                 self.add_error(
                     "entry_mode",
                     _("Use GeoJSON to preserve coordinates with an unknown or unsupported CRS."),
                 )
-            easting = cleaned.get("easting")
-            northing = cleaned.get("northing")
             if easting is None and "easting" not in self.errors:
                 self.add_error("easting", _("Enter an easting."))
             if northing is None and "northing" not in self.errors:
