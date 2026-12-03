@@ -259,6 +259,16 @@ class PlaceGeometryTests(TestCase):
                     [(layer["id"], layer["visible"]) for layer in response.context["map_layers"]],
                     [("own", True), ("place", False)],
                 )
+                self.assertEqual(
+                    entries[0]["caption"],
+                    f"Locality {self.locality.name} | Geometry #{main.pk}: Point (Main) | Source: <Field notes>",
+                )
+                self.assertEqual(
+                    entries[1]["caption"],
+                    f"Locality {self.locality.name} | Geometry #{other.pk}: LineString",
+                )
+                self.assertNotIn("kind", entries[0])
+                self.assertNotIn("layer", entries[0])
                 self.assertIn("Source: <Field notes>", entries[0]["caption"])
                 self.assertContains(response, 'id="locality-geometry-accordion" open')
                 self.assertContains(response, 'id="locality-geometry-map"')
@@ -477,7 +487,9 @@ class PlaceGeometryTests(TestCase):
             "easting": "250000", "northing": "9900000", "srs_epsg": "4326",
         })
         self.assertFormError(invalid.context["form"], "entry_mode",
-                             "Select a supported Arc 1960 UTM EPSG code.")
+                             "Select a supported Arc 1960 UTM EPSG code. Possible codes "
+                             "within the approximate Kenya map area: EPSG:21037. "
+                             "Confirm the correct zone from the source or location.")
         response = self.client.post(url, {
             "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
             "latitude": "-1.3", "longitude": "36.8", "srs_epsg": "4210",

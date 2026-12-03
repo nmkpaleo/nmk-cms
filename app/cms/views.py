@@ -2367,12 +2367,14 @@ def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry, fail
 
 def _geographic_geometry_map_entry(
     owner: Locality | Place, geometry: Geometry, kind: str, failures: list[int],
+    *, own: bool = False,
 ) -> dict[str, Any] | None:
     label = {"locality": _("Locality"), "place": _("Place")}[kind]
     entry = _geometry_map_entry(geometry, failures)
     if entry is None:
         return None
-    entry.update(kind=kind, layer=kind)
+    if not own:
+        entry.update(kind=kind, layer=kind)
     entry["caption"] = _("%(kind)s %(name)s | %(geometry)s") % {
         "kind": label, "name": owner.name, "geometry": entry["caption"],
     }
@@ -5490,7 +5492,9 @@ class LocalityDetailView(DetailView):
         failures = context["map_projection_errors"] = []
         context["map_geometries"] = [
             entry for geometry in context["geometries"] if geometry.srs_epsg in MAP_EPSGS
-            if (entry := _geometry_map_entry(geometry, failures)) is not None
+            if (entry := _geographic_geometry_map_entry(
+                self.object, geometry, "locality", failures, own=True,
+            )) is not None
         ]
         context["can_edit_geometry"] = is_collection_manager(user)
         context["map_geometries"].extend(_related_geometry_map_entries(

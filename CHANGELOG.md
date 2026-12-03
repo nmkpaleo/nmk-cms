@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Identify the Locality by name in its geometry map hover captions.
+
 - Suggest possible Arc 1960 UTM EPSG codes for entered coordinates using approximate Kenya map bounds.
 
 - Guide geometry datum, coordinate system and EPSG selection while retaining unknown and custom metadata.
