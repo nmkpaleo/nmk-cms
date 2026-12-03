@@ -14,7 +14,7 @@
   </header>
   <section aria-labelledby="overview-map-heading">
     <h2 id="overview-map-heading" class="w3-large">{% trans "Locations" %}</h2>
-    {% if map_geometries %}
+    {% if map_geometries or map_layers %}
       <div id="overview-geometry-map" class="nmk-geometry-map nmk-geometry-map-large" aria-label="{% trans 'Map of localities, places, accessions and field slips' %}"></div>
       <p id="overview-map-error" role="status"></p>
       {{ map_geometries|json_script:"overview-map-data" }}
@@ -30,7 +30,7 @@
 
 {% block extra_scripts %}
   {{ block.super }}
-  {% if map_geometries %}
+  {% if map_geometries or map_layers %}
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
     <script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
     <script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>

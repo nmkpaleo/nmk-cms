@@ -579,7 +579,10 @@ class PlaceGeometryTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
         self.assertContains(response, f'href="{url}"')
-        self.assertContains(response, "No mappable geometries")
+        self.assertEqual(
+            [layer["id"] for layer in response.context["map_layers"]],
+            ["locality", "place", "accession"],
+        )
 
     def test_overview_map_entities_and_visibility(self):
         slip = self.slip("MAP-FIND", self.place, 20)

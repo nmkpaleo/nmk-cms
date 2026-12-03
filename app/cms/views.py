@@ -5561,9 +5561,13 @@ class GeometryMapView(TemplateView):
         if is_collection_manager(user):
             entries += _related_fieldslip_map_entries(FieldSlip.objects.all(), failures, main_only=True)
         context["map_geometries"] = entries
+        layer_labels = [
+            ("locality", _("Localities")), ("place", _("Places")), ("accession", _("Accessions")),
+        ]
+        if is_collection_manager(user):
+            layer_labels.append(("fieldslip", _("Field Slips")))
         context["map_layers"] = [
-            {**layer, "visible": True}
-            for layer in _geometry_map_layers(entries, None)
+            {"id": layer, "label": label, "visible": True} for layer, label in layer_labels
         ]
         return context
 
