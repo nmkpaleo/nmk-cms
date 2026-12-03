@@ -182,12 +182,18 @@ def test_projected_control_points_fit_their_epsg_area(epsg, coordinates):
     assert south <= coordinates[1] <= north
 
 
-def test_projected_area_rejects_outside_and_accepts_full_epsg_not_only_kenya():
+def test_projected_area_rejects_outside_and_accepts_kenya_tanzania_region():
     assert possible_projected_epsgs(778597, 914835) == []
     assert 21096 in possible_projected_epsgs(250000, 100000)
+    # Lodwar, Kenya (about 3.12 N, 35.60 E): southern-zone northing past the equator.
+    assert 21037 in possible_projected_epsgs(121956.426593, 10345768.656039)
+    assert geometry_for_map(
+        {"type": "Point", "coordinates": [121956.426593, 10345768.656039]}, 21037,
+    )["coordinates"][1] == pytest.approx(3.12, abs=0.01)
     forward = Transformer.from_crs(4210, 21037, always_xy=True)
     assert position_in_projected_area(*forward.transform(36.0, -1.0), 21037)
-    assert not position_in_projected_area(*forward.transform(35.9, -1.0), 21037)
+    assert not position_in_projected_area(*forward.transform(29.0, -1.0), 21037)
+    assert not position_in_projected_area(*forward.transform(36.0, 5.0), 21037)
 
 
 def test_projected_geometry_rejects_invalid_selected_zone_and_geojson_vertices(user, geometry_owners):

@@ -19,10 +19,12 @@ when records exist and lists the main geometry first.
    Arc 1960 UTM, choose **Easting and northing** and enter metres with the
    appropriate EPSG code: `21036` (36S), `21037` (37S), `21096` (36N),
    or `21097` (37N).
-   The form checks the selected code against its full EPSG area of use,
-   including for projected GeoJSON geometries. If coordinates do not fit,
+   The form checks the selected code against the Arc 1960 Kenya and Tanzania
+   region (EPSG:1122 area of use), not only the zone's own area, because
+   UTM zone northings continue past the equator in Kenya. This also applies
+   to projected GeoJSON geometries. If coordinates do not fit,
    it shows approximate projected bounds and possible codes, or says that no
-   supported code fits. The EPSG area is an approximate geographic bounding
+   supported code fits. The region is an approximate geographic bounding
    box, not an exact national border. More than one code can match the same
    numbers: confirm the actual zone from the source record or location.
    To account for rounded WGS 84 EPSG bounds and Arc 1960 datum differences,
