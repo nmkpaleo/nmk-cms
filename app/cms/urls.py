@@ -5,6 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django_filters.views import FilterView
 from cms.models import Accession
 from cms.views import (
+    GeometryMapView,
     accession_create,
     accession_distribution_report,
     taxonomy_identification_cleanup_report,
@@ -155,6 +156,7 @@ urlpatterns = [
     path('fieldslips/import/', fieldslip_import, name='fieldslip_import'),
 
     path('accessions/', AccessionListView.as_view(), name='accession_list'),
+    path('map/', GeometryMapView.as_view(), name='geometry_map'),
     path('accessions/new/', accession_create, name='accession_create'),
     path('accessions/<int:pk>/', AccessionDetailView.as_view(), name='accession_detail'),
     path('accessions/<int:pk>/edit/', accession_edit, name='accession_edit'),

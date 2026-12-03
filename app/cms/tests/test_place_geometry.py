@@ -571,6 +571,64 @@ class PlaceGeometryTests(TestCase):
                 self.assertNotContains(response, "PRIVATE-FIND")
                 self.assertNotContains(response, "37.987654")
 
+    def test_overview_map_requires_login_and_nav_link(self):
+        url = reverse("geometry_map")
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(self.viewer)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Referrer-Policy"], "strict-origin-when-cross-origin")
+        self.assertContains(response, f'href="{url}"')
+        self.assertContains(response, "No mappable geometries")
+
+    def test_overview_map_entities_and_visibility(self):
+        slip = self.slip("MAP-FIND", self.place, 20)
+        hidden = slip.accession_links.get().accession
+        Accession.objects.filter(pk=hidden.pk).update(is_published=False)
+        shown = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=21,
+        )
+        Accession.objects.filter(pk=shown.pk).update(is_published=True)
+        self.geometry(self.locality)
+        self.geometry(self.place, geometry={"type": "Point", "coordinates": [37.1, -1.4]})
+        self.geometry(self.place, is_main=False, geometry={"type": "Point", "coordinates": [37.2, -1.5]})
+        self.geometry(slip, geometry={"type": "Point", "coordinates": [37.987654, -1.987654]})
+        expectations = {
+            self.viewer: (["locality", "place", "accession"], "PG 21", "PG 20"),
+            self.manager: (["locality", "place", "accession", "accession", "fieldslip"], "PG 20", None),
+        }
+        for user, (kinds, present, absent) in expectations.items():
+            with self.subTest(user=user.username):
+                self.client.force_login(user)
+                response = self.client.get(reverse("geometry_map"))
+                entries = response.context["map_geometries"]
+                self.assertEqual([entry["kind"] for entry in entries], kinds)
+                self.assertEqual(sum(entry["kind"] == "place" for entry in entries), 1)
+                self.assertTrue(all(layer["visible"] for layer in response.context["map_layers"]))
+                self.assertContains(response, 'id="overview-geometry-map"')
+                self.assertContains(response, present)
+                if absent:
+                    self.assertNotContains(response, absent)
+                    self.assertNotContains(response, "37.987654")
+
+    def test_overview_map_places_accession_at_place_else_locality(self):
+        with_place = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=30, site=self.place,
+        )
+        without_geometry = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=31, site=self.other,
+        )
+        Accession.objects.filter(pk__in=[with_place.pk, without_geometry.pk]).update(is_published=True)
+        self.geometry(self.locality)
+        self.geometry(self.place, geometry={"type": "Point", "coordinates": [37.1, -1.4]})
+        self.client.force_login(self.viewer)
+        entries = self.client.get(reverse("geometry_map")).context["map_geometries"]
+        accessions = [entry for entry in entries if entry["kind"] == "accession"]
+        self.assertEqual(len(accessions), 2)
+        by_point = {tuple(entry["geometry"]["coordinates"]): entry["caption"] for entry in accessions}
+        self.assertIn("PG 30", by_point[(37.1, -1.4)])
+        self.assertIn("PG 31", by_point[(36.8, -1.3)])
+
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_accession_map_handles_missing_site_and_no_visible_geometry(self):
         slip = self.slip("FIND-WITHOUT-SITE", None, 13)

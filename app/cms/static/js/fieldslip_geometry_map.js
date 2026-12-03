@@ -2,6 +2,7 @@
     const element = document.getElementById("place-geometry-map") ||
         document.getElementById("fieldslip-geometry-map") ||
         document.getElementById("accession-geometry-map") ||
+        document.getElementById("overview-geometry-map") ||
         document.getElementById("locality-geometry-map");
     const prefix = element ? element.id.replace("-geometry-map", "") : "";
     const accordion = document.getElementById(`${prefix}-geometry-accordion`);
@@ -27,7 +28,7 @@
     const groups = new Map(options.map((option) => [option.id, L.featureGroup()]));
     data.forEach((item) => {
         const fossil = item.kind === "fieldslip";
-        const color = fossil ? "#762a83" :
+        const color = fossil ? "#762a83" : item.kind === "accession" ? "#b3261e" :
             (item.kind === "locality" ? "#167568" : (item.is_main ? "#135ea8" : "#b54a00"));
         const layer = L.geoJSON(item.geometry, {
             style: { color, ...(fossil ? { dashArray: "6 4" } : {}) },

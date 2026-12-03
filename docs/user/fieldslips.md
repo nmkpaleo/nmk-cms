@@ -98,6 +98,21 @@ EPSG `21037` is Arc 1960 / UTM zone 37S, with central meridian 39°E and
 false northing 10,000,000 m. A system with central meridian 36°E and false
 northing 1,000,000 m is not EPSG 21037 and must not be labelled as such.
 
+## Map page
+
+Signed-in users can open **Map** in the top navigation to see a large map.
+Use the layer control to select which entities are displayed:
+
+- **Localities** and **Places**: their main geometries.
+- **Accessions**: grouped at the main geometry of the accession's Place, or of
+  its Locality when the Place has none. Users without Collection Manager,
+  Curator or superuser rights see only published accessions.
+- **Field Slips**: main geometries, shown only to Collection Managers and
+  superusers.
+
+Only geometries in supported coordinate systems are mapped; Arc 1960 values are
+converted for display.
+
 ## Sedimentary fields and page placement
 
 Field slip detail and edit workflows use the same sedimentary data contract:

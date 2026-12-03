@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a Map page in the top navigation showing selectable Localities, Places, Accessions and Field Slips, following existing visibility rules.
+
 - Validate supported Arc 1960 projected coordinates against EPSG areas, suggest possible zones, and preserve flagged legacy geometries.
 
 - Identify the Locality by name in its geometry map hover captions.
