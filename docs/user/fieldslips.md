@@ -22,9 +22,18 @@ when records exist and lists the main geometry first.
 3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
    to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
    select **Use drawn geometry**, and then save.
-4. Record the datum, coordinate system, EPSG, source, certainty and other
-   metadata only when known. Suggestions can be replaced with custom values.
-   The first geometry must be main; making another one main transfers the flag.
+4. Under **Coordinate reference system**, choose **Guided choices** and select
+   a datum, system or EPSG code. Selecting a datum limits the available
+   systems and codes; selecting a system or EPSG fills the matching choices.
+   The EPSG list indicates whether the system is supported on maps. With
+   JavaScript disabled, select matching choices or select the system or EPSG
+   alone; the server checks the combination.
+5. If the CRS is unknown, select **Unknown**. For a non-standard system,
+   select **Advanced** and enter its metadata as recorded. Advanced values are
+   not checked for consistency. Existing custom and inconsistent values are
+   preserved until changed; review any warning before correcting them.
+   Record source, certainty and other metadata only when known. The first
+   geometry must be main; making another one main transfers the flag.
 
 Map drawing uses WGS 84 decimal degrees and requires EPSG 4326; drawing
 projected or Arc 1960 geographic coordinates is not supported. Detail maps

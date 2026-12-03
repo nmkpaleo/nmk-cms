@@ -534,6 +534,143 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         detail = self.client.get(reverse("fieldslip_detail", args=[fieldslip.pk]))
         self.assertNotContains(detail, 'id="fieldslip-map-data"')
 
+    def test_guided_epsg_saves_matching_metadata_without_javascript(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-GUIDED")
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("fieldslip_geometry_add", args=[fieldslip.pk]),
+            {"is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+             "easting": "700000", "northing": "100000", "crs_mode": "guided",
+             "guided_epsg": "21096"},
+        )
+        self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry = fieldslip.geometries.get()
+        self.assertEqual(
+            (geometry.srs_epsg, geometry.geodetic_datum, geometry.coordinate_system),
+            (21096, "Arc 1960", "Arc 1960 / UTM zone 36N"),
+        )
+        self.assertEqual(geometry.geometry["coordinates"], [700000, 100000])
+
+    def test_guided_crs_rejects_mismatched_or_incomplete_choices(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-MISMATCH")
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
+        base = {"is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+                "latitude": "-1.3", "longitude": "36.8", "crs_mode": "guided"}
+        for choices in (
+            {"guided_datum": "Arc 1960", "guided_epsg": "4326"},
+            {"guided_datum": "Arc 1960"},
+            {"guided_epsg": "999999"},
+        ):
+            with self.subTest(choices=choices):
+                response = self.client.post(url, {**base, **choices})
+                self.assertIn("guided_epsg", response.context["form"].errors)
+                self.assertFalse(fieldslip.geometries.exists())
+
+    def test_inactive_crs_fields_do_not_prevent_saving(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-INACTIVE")
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
+        base = {"is_main": "on", "entry_mode": "geojson", "geometry_type": "Point",
+                "geometry": '{"type":"Point","coordinates":[36.8,-1.3]}'}
+        cases = (
+            ({"crs_mode": "guided", "guided_coordinate_system": "WGS 84",
+              "srs_epsg": "not a number"}, 4326),
+            ({"crs_mode": "unknown", "srs_epsg": "not a number",
+              "guided_epsg": "invalid"}, None),
+            ({"crs_mode": "advanced", "srs_epsg": "9999",
+              "guided_epsg": "invalid", "geodetic_datum": "Custom datum"}, 9999),
+        )
+        for choices, expected in cases:
+            with self.subTest(mode=choices["crs_mode"]):
+                response = self.client.post(url, {**base, **choices})
+                self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+                geometry = fieldslip.geometries.latest("pk")
+                self.assertEqual(geometry.srs_epsg, expected)
+                if expected == 9999:
+                    self.assertEqual(geometry.geodetic_datum, "Custom datum")
+
+    def test_guided_crs_change_requires_confirmation_and_preserves_coordinates(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-GUIDED-EDIT")
+        geometry = self.create_geometry(
+            fieldslip, srs_epsg=4326, geodetic_datum="WGS 84",
+            coordinate_system="WGS 84",
+            geometry={"type": "Point", "coordinates": [36.8, -1.3, 10]},
+        )
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk])
+        self.assertEqual(self.client.get(url).context["form"]["crs_mode"].value(), "guided")
+        data = {"is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+                "latitude": "-1.3", "longitude": "36.8", "crs_mode": "guided",
+                "guided_epsg": "4210"}
+        response = self.client.post(url, data)
+        self.assertIn("confirm_crs_change", response.context["form"].errors)
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.srs_epsg, 4326)
+        response = self.client.post(url, {**data, "confirm_crs_change": "on"})
+        self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.srs_epsg, 4210)
+        self.assertEqual(geometry.geometry["coordinates"], [36.8, -1.3, 10])
+
+    def test_legacy_conflicting_crs_is_warned_and_preserved_in_advanced_mode(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-LEGACY")
+        geometry = self.create_geometry(
+            fieldslip, srs_epsg=4326, geodetic_datum="Arc 1960",
+            coordinate_system="Original system",
+        )
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk])
+        page = self.client.get(url)
+        self.assertEqual(page.context["form"]["crs_mode"].value(), "advanced")
+        self.assertContains(page, "may not match the recorded EPSG")
+        response = self.client.post(url, {
+            "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+            "latitude": "-1.3", "longitude": "36.8", "crs_mode": "advanced",
+            "srs_epsg": "4326", "geodetic_datum": "Arc 1960",
+            "coordinate_system": "Original system", "notes": "Updated",
+        })
+        self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual((geometry.srs_epsg, geometry.geodetic_datum, geometry.coordinate_system),
+                         (4326, "Arc 1960", "Original system"))
+
+    def test_partial_legacy_crs_remains_unchanged_on_edit(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-PARTIAL")
+        geometry = self.create_geometry(fieldslip, srs_epsg=4326)
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk])
+        self.assertEqual(self.client.get(url).context["form"]["crs_mode"].value(), "advanced")
+        response = self.client.post(url, {
+            "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+            "latitude": "-1.3", "longitude": "36.8", "crs_mode": "advanced",
+            "srs_epsg": "4326", "notes": "Updated",
+        })
+        self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.srs_epsg, 4326)
+        self.assertFalse(geometry.geodetic_datum)
+        self.assertFalse(geometry.coordinate_system)
+
+    def test_unknown_crs_requires_confirmation_before_clearing_existing_metadata(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-UNKNOWN")
+        geometry = self.create_geometry(
+            fieldslip, srs_epsg=4326, geodetic_datum="WGS 84", coordinate_system="WGS 84",
+        )
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk])
+        data = {"is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",
+                "latitude": "-1.3", "longitude": "36.8", "crs_mode": "unknown"}
+        response = self.client.post(url, data)
+        self.assertIn("confirm_crs_change", response.context["form"].errors)
+        response = self.client.post(url, {**data, "confirm_crs_change": "on"})
+        self.assertRedirects(response, reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertIsNone(geometry.srs_epsg)
+        self.assertFalse(geometry.geodetic_datum)
+        self.assertFalse(geometry.coordinate_system)
+        self.assertEqual(geometry.geometry["coordinates"], [36.8, -1.3])
+
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_curator_views_details_but_not_map_or_edit(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-12")

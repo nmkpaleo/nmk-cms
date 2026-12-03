@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Guide geometry datum, coordinate system and EPSG selection while retaining unknown and custom metadata.
+
 - Support Kenya onshore Arc 1960 Point entry and display on geometry maps while preserving original coordinates.
 
 - Show permitted Field Slip geometries by default on Accession maps.

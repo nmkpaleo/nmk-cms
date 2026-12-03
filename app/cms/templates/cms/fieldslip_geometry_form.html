@@ -91,9 +91,27 @@
       <p><button id="geometry-apply-map" type="button" class="w3-button w3-blue w3-round" hidden>{% trans "Use drawn geometry" %}</button></p>
       <noscript><p>{% trans "Map drawing needs JavaScript. You can enter GeoJSON instead." %}</p></noscript>
     </section>
-    {% include "includes/base_form_field.html" with field=form.geodetic_datum %}
-    {% include "includes/base_form_field.html" with field=form.coordinate_system %}
-    {% include "includes/base_form_field.html" with field=form.srs_epsg %}
+    <section aria-labelledby="geometry-crs-heading">
+      <h2 id="geometry-crs-heading" class="w3-large">{% trans "Coordinate reference system" %}</h2>
+      <p>{% trans "Choose a known system, Unknown, or Advanced for custom values. Changing the system does not convert coordinates." %}</p>
+      {% if form.crs_legacy_warning %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved datum or coordinate system may not match the recorded EPSG. Existing values will be preserved unless you change them." %}</p>
+      {% endif %}
+      {% include "includes/base_form_field.html" with field=form.crs_mode %}
+      <div id="geometry-guided-crs">
+        <p>{% trans "Choose a datum, system or EPSG code. Without JavaScript, choose matching values or select the system or EPSG alone." %}</p>
+        {% include "includes/base_form_field.html" with field=form.guided_datum %}
+        {% include "includes/base_form_field.html" with field=form.guided_coordinate_system %}
+        {% include "includes/base_form_field.html" with field=form.guided_epsg %}
+      </div>
+      <div id="geometry-advanced-crs">
+        <p>{% trans "Enter custom metadata as recorded. Advanced values are not checked for consistency. Unknown and unsupported EPSG codes are not shown on maps." %}</p>
+        {% include "includes/base_form_field.html" with field=form.geodetic_datum %}
+        {% include "includes/base_form_field.html" with field=form.coordinate_system %}
+        {% include "includes/base_form_field.html" with field=form.srs_epsg %}
+      </div>
+      {{ form.guided_crs_catalog|json_script:"geometry-crs-catalog" }}
+    </section>
     {% include "includes/base_form_field.html" with field=form.georeference_protocol %}
     {% include "includes/base_form_field.html" with field=form.georeference_verification_status %}
     {% include "includes/base_form_field.html" with field=form.georeference_sources %}
@@ -123,5 +141,6 @@
 <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.js" integrity="sha256-BKFYfNxyPmwumjIcpV+0X4GcuLckfDiWiqMh5yTMBag=" crossorigin="anonymous"></script>
 <script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
 <script src="{% static 'js/geometry_dms.js' %}"></script>
+<script src="{% static 'js/geometry_crs.js' %}"></script>
 <script src="{% static 'js/fieldslip_geometry_editor.js' %}"></script>
 {% endblock %}

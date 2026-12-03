@@ -207,7 +207,7 @@ def test_fieldslip_detail_sections_use_ordered_tables():
     geometry_index = content.index('id="fieldslip-geometry-accordion"')
     aerial_index = content.index('id="fieldslip-media-heading"')
     assert location_index < geometry_index < aerial_index
-    assert "{% if geometries %}open{% endif %}" in content
+    assert "{% if geometries or map_projection_errors %}open{% endif %}" in content
 
 
 def test_drawer_detail_sections_use_ordered_tables():

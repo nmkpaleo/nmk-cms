@@ -25,6 +25,14 @@
     let loadedType;
     let appliedShapes;
 
+    function currentEpsg() {
+        const crsMode = document.getElementById("id_crs_mode");
+        if (crsMode.value === "guided") {
+            return document.getElementById("id_guided_epsg").value;
+        }
+        return crsMode.value === "unknown" ? "" : epsg.value;
+    }
+
     function currentShapes() {
         return layers.getLayers().filter((layer) => map.hasLayer(layer))
             .map((layer) => layer.toGeoJSON(false).geometry);
@@ -146,7 +154,7 @@
             message.textContent = "The drawing tools could not be loaded. Use GeoJSON instead.";
             return;
         }
-        if (epsg.value !== "4326" || (element.dataset.existing === "yes" && element.dataset.originalEpsg !== "4326")) {
+        if (currentEpsg() !== "4326" || (element.dataset.existing === "yes" && element.dataset.originalEpsg !== "4326")) {
             message.textContent = "Map drawing requires an existing or new geometry explicitly recorded as EPSG 4326. Use GeoJSON for other or unknown coordinate systems.";
             return;
         }
@@ -236,7 +244,7 @@
     });
 
     apply.addEventListener("click", () => {
-        if (type.value !== loadedType || epsg.value !== "4326") {
+        if (type.value !== loadedType || currentEpsg() !== "4326") {
             message.textContent = "The type or EPSG changed. Reload the map before applying a drawing.";
             return;
         }

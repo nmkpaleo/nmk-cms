@@ -32,6 +32,7 @@ from django_select2.forms import (
     Select2Widget,
 )
 from django.template.defaultfilters import filesizeformat
+from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from .models import (
@@ -68,7 +69,7 @@ from .models import (
 
 import json
 
-from cms.geometry_projection import ARC1960_PROJECTED_EPSGS
+from cms.geometry_projection import ARC1960_PROJECTED_EPSGS, MAP_EPSGS
 from cms.manual_import import (
     ManualImportError,
     import_manual_row,
@@ -1070,6 +1071,20 @@ class GeometryJSONField(forms.JSONField):
         return super().prepare_value(value)
 
 
+GUIDED_GEOMETRY_CRS = (
+    (4326, "WGS 84", "WGS 84"),
+    (32636, "WGS 84", "WGS 84 / UTM zone 36N"),
+    (32736, "WGS 84", "WGS 84 / UTM zone 36S"),
+    (32637, "WGS 84", "WGS 84 / UTM zone 37N"),
+    (32737, "WGS 84", "WGS 84 / UTM zone 37S"),
+    (4210, "Arc 1960", "Arc 1960"),
+    (21036, "Arc 1960", "Arc 1960 / UTM zone 36S"),
+    (21037, "Arc 1960", "Arc 1960 / UTM zone 37S"),
+    (21096, "Arc 1960", "Arc 1960 / UTM zone 36N"),
+    (21097, "Arc 1960", "Arc 1960 / UTM zone 37N"),
+)
+
+
 class GeometryForm(BaseW3ModelForm):
     geometry = GeometryJSONField(
         required=False,
@@ -1094,6 +1109,43 @@ class GeometryForm(BaseW3ModelForm):
     )
     easting = forms.DecimalField(required=False, label=_("Easting (metres)"))
     northing = forms.DecimalField(required=False, label=_("Northing (metres)"))
+    crs_mode = forms.ChoiceField(
+        required=False,
+        label=_("Coordinate system entry"),
+        choices=[
+            ("guided", _("Guided choices")),
+            ("unknown", _("Unknown")),
+            ("advanced", _("Advanced: custom values")),
+        ],
+    )
+    guided_datum = forms.ChoiceField(
+        required=False,
+        label=_("Geodetic datum"),
+        choices=[("", _("Select an option"))] + [
+            (datum, datum) for datum in dict.fromkeys(item[1] for item in GUIDED_GEOMETRY_CRS)
+        ],
+    )
+    guided_coordinate_system = forms.ChoiceField(
+        required=False,
+        label=_("Coordinate system"),
+        choices=[("", _("Select an option"))] + [
+            (item[2], item[2]) for item in GUIDED_GEOMETRY_CRS
+        ],
+    )
+    guided_epsg = forms.ChoiceField(
+        required=False,
+        label=_("SRS EPSG"),
+        choices=[("", _("Select an option"))] + [
+            (
+                str(item[0]),
+                format_lazy(
+                    "EPSG:{} — {} ({})", item[0], item[2],
+                    _("mapped") if item[0] in MAP_EPSGS else _("not mapped"),
+                ),
+            )
+            for item in GUIDED_GEOMETRY_CRS
+        ],
+    )
     confirm_type_change = forms.BooleanField(
         required=False,
         label=_("I confirm replacing the existing geometry type"),
@@ -1123,6 +1175,10 @@ class GeometryForm(BaseW3ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.original_srs_epsg = self.instance.srs_epsg if self.instance.pk else None
+        self.guided_crs_catalog = [
+            {"epsg": str(epsg), "datum": datum, "system": system, "mapped": epsg in MAP_EPSGS}
+            for epsg, datum, system in GUIDED_GEOMETRY_CRS
+        ]
         self.fields["geometry_type"].required = True
         for field_name in (
             "geodetic_datum",
@@ -1134,6 +1190,30 @@ class GeometryForm(BaseW3ModelForm):
         ):
             self.fields[field_name].widget.attrs["list"] = f"suggestions-{field_name}"
         if self.instance.pk:
+            values = (
+                self.instance.srs_epsg,
+                self.instance.geodetic_datum,
+                self.instance.coordinate_system,
+            )
+            matching_crs = next((crs for crs in GUIDED_GEOMETRY_CRS if crs == values), None)
+            known_epsg = next((crs for crs in GUIDED_GEOMETRY_CRS if crs[0] == values[0]), None)
+            self.crs_legacy_warning = bool(
+                known_epsg and (
+                    (values[1] and values[1] != known_epsg[1])
+                    or (values[2] and values[2] != known_epsg[2])
+                )
+            )
+            if matching_crs:
+                self.initial.update(
+                    crs_mode="guided",
+                    guided_epsg=str(matching_crs[0]),
+                    guided_datum=matching_crs[1],
+                    guided_coordinate_system=matching_crs[2],
+                )
+            elif any(values):
+                self.initial["crs_mode"] = "advanced"
+            else:
+                self.initial["crs_mode"] = "unknown"
             value = self.instance.geometry
             if isinstance(value, dict):
                 self.initial["geometry_type"] = (
@@ -1160,6 +1240,8 @@ class GeometryForm(BaseW3ModelForm):
         else:
             self.initial.setdefault("entry_mode", "coordinates")
             self.initial["geometry_type"] = "Point"
+            self.initial["crs_mode"] = "guided"
+            self.crs_legacy_warning = False
 
     def clean(self):
         cleaned = super().clean()
@@ -1167,6 +1249,37 @@ class GeometryForm(BaseW3ModelForm):
         mode = cleaned.get("entry_mode")
         existing = self.instance.geometry if self.instance.pk else None
         old_type = existing.get("type") if isinstance(existing, dict) else None
+        crs_mode = cleaned.get("crs_mode")
+        if crs_mode in ("guided", "unknown"):
+            for name in ("geodetic_datum", "coordinate_system", "srs_epsg"):
+                self.errors.pop(name, None)
+        if crs_mode in ("advanced", "unknown", ""):
+            for name in ("guided_datum", "guided_coordinate_system", "guided_epsg"):
+                self.errors.pop(name, None)
+        if crs_mode == "guided":
+            datum = cleaned.get("guided_datum")
+            system = cleaned.get("guided_coordinate_system")
+            epsg = cleaned.get("guided_epsg")
+            if not any(name in self.errors for name in (
+                "guided_datum", "guided_coordinate_system", "guided_epsg",
+            )):
+                matches = [
+                    item for item in GUIDED_GEOMETRY_CRS
+                    if (not datum or item[1] == datum)
+                    and (not system or item[2] == system)
+                    and (not epsg or str(item[0]) == epsg)
+                ]
+                if len(matches) == 1:
+                    cleaned["srs_epsg"], cleaned["geodetic_datum"], cleaned["coordinate_system"] = matches[0]
+                else:
+                    self.add_error(
+                        "guided_epsg",
+                        _("Choose one compatible coordinate system and EPSG code."),
+                    )
+        elif crs_mode == "unknown":
+            cleaned["srs_epsg"] = None
+            cleaned["geodetic_datum"] = ""
+            cleaned["coordinate_system"] = ""
         if (
             self.instance.pk
             and old_type != geometry_type
