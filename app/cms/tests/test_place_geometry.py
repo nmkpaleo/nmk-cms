@@ -488,7 +488,7 @@ class PlaceGeometryTests(TestCase):
         })
         self.assertFormError(invalid.context["form"], "entry_mode",
                              "Select a supported Arc 1960 UTM EPSG code. Possible codes "
-                             "within the approximate Kenya map area: EPSG:21037. "
+                             "within their approximate EPSG areas of use: EPSG:21036, EPSG:21037. "
                              "Confirm the correct zone from the source or location.")
         response = self.client.post(url, {
             "is_main": "on", "entry_mode": "coordinates", "geometry_type": "Point",

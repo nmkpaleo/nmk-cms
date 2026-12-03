@@ -40,6 +40,7 @@ from cms.models import (
     Element,
     FieldSlip,
     Geometry,
+    LEGACY_PROJECTED_WARNING,
     SedimentaryFeature,
     Identification,
     Locality,
@@ -553,7 +554,7 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         )
         self.assertEqual(geometry.geometry["coordinates"], [700000, 100000])
 
-    def test_projected_entry_suggests_only_possible_kenya_map_codes(self):
+    def test_projected_entry_suggests_codes_for_full_epsg_area(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-CANDIDATES")
         self.client.force_login(self.user)
         url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
@@ -566,8 +567,8 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
              ("EPSG:21036", "EPSG:21037")),
             ("700000", "9900000", ("EPSG:21036", "EPSG:21037"),
              ("EPSG:21096", "EPSG:21097")),
-            ("250000", "100000", ("EPSG:21097",),
-             ("EPSG:21036", "EPSG:21037", "EPSG:21096")),
+            ("250000", "100000", ("EPSG:21096", "EPSG:21097"),
+             ("EPSG:21036", "EPSG:21037")),
         )
         for easting, northing, expected, excluded in cases:
             with self.subTest(easting=easting, northing=northing):
@@ -579,7 +580,7 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
                     self.assertIn(code, error)
                 for code in excluded:
                     self.assertNotIn(code, error)
-                self.assertIn("approximate Kenya map area", error)
+                self.assertIn("approximate EPSG areas of use", error)
                 self.assertIn("Confirm the correct zone", error)
                 self.assertFalse(fieldslip.geometries.exists())
 
@@ -610,7 +611,7 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.assertIn("northing", errors)
         self.assertNotIn("None of the supported", str(errors["entry_mode"]))
 
-        with patch("cms.forms.possible_kenya_projected_epsgs",
+        with patch("cms.forms.possible_projected_epsgs",
                    side_effect=GeometryProjectionError("unavailable")):
             with self.assertLogs("cms.forms", level="ERROR"):
                 response = self.client.post(url, {
@@ -619,6 +620,70 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         self.assertIn("Could not check possible EPSG codes",
                       str(response.context["form"].errors["entry_mode"]))
         self.assertFalse(fieldslip.geometries.exists())
+
+    def test_selected_projected_zone_is_checked_for_point_and_geojson(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-VALIDATE-ZONE")
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_add", args=[fieldslip.pk])
+        base = {"is_main": "on", "geometry_type": "Point", "crs_mode": "guided",
+                "guided_epsg": "21037"}
+        response = self.client.post(url, {
+            **base, "entry_mode": "projected", "easting": "778597", "northing": "914835",
+        })
+        self.assertContains(response, "outside the approximate EPSG:21037 area")
+        self.assertContains(response, "Approximate projected bounds")
+        self.assertContains(response, "No supported Arc 1960 UTM code")
+
+        response = self.client.post(url, {
+            **base, "entry_mode": "geojson",
+            "geometry": '{"type":"Point","coordinates":[700000,100000]}',
+        })
+        self.assertContains(response, "outside the approximate EPSG:21037 area")
+        self.assertContains(response, "EPSG:21096")
+        self.assertContains(response, "EPSG:21097")
+        self.assertFalse(fieldslip.geometries.exists())
+
+    def test_valid_epsg_area_outside_kenya_maps_saves_with_warning(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-OUTSIDE-KENYA")
+        self.client.force_login(self.user)
+        response = self.client.post(
+            reverse("fieldslip_geometry_add", args=[fieldslip.pk]),
+            {"is_main": "on", "entry_mode": "projected", "geometry_type": "Point",
+             "easting": "250000", "northing": "100000", "crs_mode": "guided",
+             "guided_epsg": "21096"},
+            follow=True,
+        )
+        self.assertContains(response, "cannot be displayed within the approximate Kenya map area")
+        geometry = fieldslip.geometries.get()
+        self.assertEqual(geometry.geometry["coordinates"], [250000, 100000])
+
+    def test_legacy_invalid_zone_warns_and_preserves_notes_on_unchanged_edit(self):
+        fieldslip = self.create_fieldslip(field_number="FS-GEO-LEGACY-ZONE")
+        geometry = self.create_geometry(
+            fieldslip, srs_epsg=21037,
+            geometry={"type": "Point", "coordinates": [250000, 9900000]},
+            notes="Field notes",
+        )
+        Geometry.objects.filter(pk=geometry.pk).update(
+            geometry={"type": "Point", "coordinates": [778597, 914835]},
+        )
+        self.client.force_login(self.user)
+        url = reverse("fieldslip_geometry_edit", args=[fieldslip.pk, geometry.pk])
+        self.assertContains(self.client.get(url), "a review warning will be added to Notes")
+        data = {"is_main": "on", "geometry_type": "Point", "entry_mode": "projected",
+                "easting": "778597", "northing": "914835", "crs_mode": "advanced",
+                "srs_epsg": "21037", "notes": "Field notes"}
+        self.assertRedirects(self.client.post(url, data), reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.notes, f"Field notes\n\n{LEGACY_PROJECTED_WARNING}")
+        data["notes"] = geometry.notes
+        self.assertRedirects(self.client.post(url, data), reverse("fieldslip_detail", args=[fieldslip.pk]))
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.notes.count(LEGACY_PROJECTED_WARNING), 1)
+        response = self.client.post(url, {**data, "easting": "778598"})
+        self.assertContains(response, "outside the approximate EPSG:21037 area")
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.geometry["coordinates"], [778597, 914835])
 
     def test_guided_crs_rejects_mismatched_or_incomplete_choices(self):
         fieldslip = self.create_fieldslip(field_number="FS-GEO-MISMATCH")

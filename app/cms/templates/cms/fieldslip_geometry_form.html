@@ -97,6 +97,12 @@
       {% if form.crs_legacy_warning %}
         <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved datum or coordinate system may not match the recorded EPSG. Existing values will be preserved unless you change them." %}</p>
       {% endif %}
+      {% if form.projected_legacy_warning %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved coordinates are outside the approximate area of use of the recorded EPSG. You may save them unchanged; a review warning will be added to Notes. Correct the coordinates or EPSG before changing them." %}</p>
+      {% elif form.projected_check_unavailable %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved geometry's EPSG area could not be checked. Contact an administrator." %}</p>
+      {% endif %}
+      <p>{% trans "Unknown and unsupported coordinate systems cannot be checked against an EPSG area. Verify their coordinates and zone from the source." %}</p>
       {% include "includes/base_form_field.html" with field=form.crs_mode %}
       <div id="geometry-guided-crs">
         <p>{% trans "Choose a datum, system or EPSG code. Without JavaScript, choose matching values or select the system or EPSG alone." %}</p>

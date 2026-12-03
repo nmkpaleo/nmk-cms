@@ -1,15 +1,26 @@
 import pytest
+from unittest.mock import patch
 from crum import set_current_user
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.urls import reverse
+from pyproj import Transformer
 
-from cms.geometry_projection import GeometryProjectionError, _kenya_transformer, geometry_for_map
+from cms.geometry_projection import (
+    GeometryProjectionError,
+    _kenya_transformer,
+    geometry_for_map,
+    position_in_projected_area,
+    possible_projected_epsgs,
+    projected_area_bounds,
+)
 from app.cms.models import (
     Collection,
     FieldSlip,
     Geometry,
+    LEGACY_PROJECTED_WARNING,
     Locality,
     Place,
     PlaceType,
@@ -155,6 +166,150 @@ def test_non_wgs84_coordinates_are_not_checked_as_longitude_and_latitude(
     )
 
     geometry.full_clean()
+
+
+@pytest.mark.parametrize("epsg,coordinates", [
+    (21036, [700000, 9900000]),
+    (21037, [250000, 9900000]),
+    (21096, [700000, 100000]),
+    (21097, [250000, 100000]),
+])
+def test_projected_control_points_fit_their_epsg_area(epsg, coordinates):
+    assert position_in_projected_area(*coordinates, epsg)
+    assert epsg in possible_projected_epsgs(*coordinates)
+    west, south, east, north = projected_area_bounds(epsg)
+    assert west <= coordinates[0] <= east
+    assert south <= coordinates[1] <= north
+
+
+def test_projected_area_rejects_outside_and_accepts_full_epsg_not_only_kenya():
+    assert possible_projected_epsgs(778597, 914835) == []
+    assert 21096 in possible_projected_epsgs(250000, 100000)
+    forward = Transformer.from_crs(4210, 21037, always_xy=True)
+    assert position_in_projected_area(*forward.transform(36.0, -1.0), 21037)
+    assert not position_in_projected_area(*forward.transform(35.9, -1.0), 21037)
+
+
+def test_projected_geometry_rejects_invalid_selected_zone_and_geojson_vertices(user, geometry_owners):
+    set_current_user(user)
+    owner = geometry_owners[0]
+    invalid = make_geometry(
+        owner, srs_epsg=21037,
+        geometry={"type": "Point", "coordinates": [778597, 914835]},
+    )
+    with pytest.raises(ValidationError, match="outside the approximate"):
+        invalid.full_clean()
+    with pytest.raises(ValidationError, match="outside the approximate"):
+        invalid.save()
+    invalid.srs_epsg = "21037"
+    with pytest.raises(ValidationError, match="outside the approximate"):
+        invalid.save()
+
+    invalid.geometry = {
+        "type": "LineString",
+        "coordinates": [[250000, 9900000], [778597, 914835]],
+    }
+    with pytest.raises(ValidationError, match="No supported Arc 1960 UTM code"):
+        invalid.save()
+    assert not owner.geometries.exists()
+
+
+def test_legacy_invalid_projected_geometry_preserves_coordinates_and_appends_warning_once(user, geometry_owners):
+    set_current_user(user)
+    geometry = make_geometry(
+        geometry_owners[0], srs_epsg=21037,
+        geometry={"type": "Point", "coordinates": [250000, 9900000]},
+        notes="Original notes",
+    )
+    geometry.save()
+    legacy = {"type": "Point", "coordinates": [778597, 914835]}
+    Geometry.objects.filter(pk=geometry.pk).update(geometry=legacy)
+    geometry.refresh_from_db()
+    geometry.full_clean()
+    geometry.save(update_fields=("is_main",))
+    geometry.refresh_from_db()
+    assert geometry.geometry == legacy
+    assert geometry.notes == f"Original notes\n\n{LEGACY_PROJECTED_WARNING}"
+    geometry.save()
+    geometry.refresh_from_db()
+    assert geometry.notes.count(LEGACY_PROJECTED_WARNING) == 1
+
+    geometry.geometry = {"type": "Point", "coordinates": [778598, 914835]}
+    with pytest.raises(ValidationError, match="outside the approximate"):
+        geometry.save()
+    geometry.refresh_from_db()
+    assert geometry.geometry == legacy
+
+
+def test_projected_save_update_fields_preserves_notes_and_empty_update_is_noop(user, geometry_owners):
+    set_current_user(user)
+    geometry = make_geometry(
+        geometry_owners[0], srs_epsg=21037,
+        geometry={"type": "Point", "coordinates": [250000, 9900000]},
+        notes="Original notes",
+    )
+    geometry.save()
+    geometry.geometry = {"type": "Point", "coordinates": [778597, 914835]}
+    with pytest.raises(ValidationError, match="outside the approximate"):
+        geometry.save(update_fields=("notes",))
+    geometry.refresh_from_db()
+    assert geometry.geometry["coordinates"] == [250000, 9900000]
+
+    Geometry.objects.filter(pk=geometry.pk).update(
+        geometry={"type": "Point", "coordinates": [778597, 914835]},
+    )
+    geometry.refresh_from_db()
+    geometry.notes = "Unsaved notes"
+    geometry.save(update_fields=())
+    geometry.refresh_from_db()
+    assert geometry.notes == "Original notes"
+    geometry.notes = "Unsaved notes"
+    geometry.save(update_fields=("is_main",))
+    geometry.refresh_from_db()
+    assert geometry.notes == f"Original notes\n\n{LEGACY_PROJECTED_WARNING}"
+
+
+def test_projected_validation_reports_unavailable_area(user, geometry_owners, caplog):
+    set_current_user(user)
+    geometry = make_geometry(
+        geometry_owners[0], srs_epsg=21037,
+        geometry={"type": "Point", "coordinates": [250000, 9900000]},
+    )
+    with patch("cms.models.position_in_projected_area", side_effect=GeometryProjectionError("unavailable")):
+        with pytest.raises(ValidationError, match="Could not verify"):
+            geometry.save()
+    assert "Could not check projected geometry area" in caplog.text
+
+
+def test_admin_reports_legacy_projected_warning_and_blocks_invalid_new_geometry(client, user, geometry_owners):
+    user.is_staff = True
+    user.is_superuser = True
+    user.save()
+    set_current_user(user)
+    owner = geometry_owners[0]
+    geometry = make_geometry(
+        owner, srs_epsg=21037,
+        geometry={"type": "Point", "coordinates": [250000, 9900000]},
+    )
+    geometry.save()
+    Geometry.objects.filter(pk=geometry.pk).update(
+        geometry={"type": "Point", "coordinates": [778597, 914835]},
+    )
+    client.force_login(user)
+    response = client.get(reverse("admin:cms_geometry_change", args=[geometry.pk]))
+    assert b"Saving them unchanged adds a review warning" in response.content
+
+    response = client.post(reverse("admin:cms_geometry_add"), {
+        "content_type": ContentType.objects.get_for_model(owner).pk,
+        "object_id": owner.pk,
+        "is_main": "on",
+        "geometry_type": "Point",
+        "geometry": '{"type":"Point","coordinates":[778597,914835]}',
+        "srs_epsg": "21037",
+    })
+    assert response.status_code == 200
+    assert b"outside the approximate EPSG:21037 area" in response.content
+    assert Geometry.objects.count() == 1
 
 
 def test_geometry_requires_a_main_geometry_for_each_owner(user, geometry_owners):

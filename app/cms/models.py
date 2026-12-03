@@ -1,5 +1,6 @@
 from decimal import Decimal, InvalidOperation
 import json
+import logging
 import math
 import re
 import warnings
@@ -29,7 +30,7 @@ from django.core.exceptions import ValidationError
 import string # For generating specimen number
 from typing import Any, Dict, Optional
 import uuid
-from django.utils.translation import gettext_lazy as _
+from django.utils.translation import gettext, gettext_lazy as _
 User = get_user_model()
 
 
@@ -38,6 +39,21 @@ MANUAL_QC_SOURCE = "manual_qc"
 from .merge import MergeMixin, MergeStrategy
 from .notifications import notify_media_qc_transition
 from .taxon_identity import normalize_taxon_label, taxon_identity
+from .geometry_projection import (
+    ARC1960_PROJECTED_EPSGS,
+    MAP_EPSGS,
+    GeometryPositionError,
+    GeometryProjectionError,
+    geometry_for_map,
+    position_in_projected_area,
+    possible_projected_epsgs,
+    projected_area_bounds,
+)
+
+LEGACY_PROJECTED_WARNING = (
+    "[Geometry CRS review] On saving, the existing coordinates were outside "
+    "the approximate area of use of the recorded EPSG. Verify the source and zone."
+)
 
 
 def _merge_accession_rows(*, relation_name, field, source, target, dry_run, options):
@@ -786,6 +802,67 @@ class Geometry(MergeMixin, BaseModel):
     def __str__(self) -> str:
         return f"Geometry for {self.content_type} #{self.object_id}"
 
+    def map_coverage_warning(self) -> str | None:
+        if self.srs_epsg in ARC1960_PROJECTED_EPSGS:
+            try:
+                geometry_for_map(self.geometry, self.srs_epsg)
+            except GeometryPositionError:
+                return gettext("This geometry cannot be displayed within the approximate Kenya map area.")
+            except GeometryProjectionError:
+                logging.getLogger(__name__).exception("Could not check geometry map coverage")
+                return gettext("Could not check map coverage. Contact an administrator.")
+        elif self.srs_epsg not in MAP_EPSGS:
+            return gettext("The coordinate system cannot be checked or displayed on the map. Verify it from the source.")
+        return None
+
+    def _projected_area_check(self, geometry: Any, epsg: int | None, previous: dict | None) -> bool:
+        epsg = self._meta.get_field("srs_epsg").to_python(epsg)
+        if epsg not in ARC1960_PROJECTED_EPSGS:
+            return False
+        if not isinstance(geometry, dict) or not isinstance(geometry.get("type"), str):
+            raise ValidationError({"geometry": _("Enter a valid geometry.")})
+        positions = _geojson_positions(geometry.get("type"), geometry.get("coordinates"))
+        if positions is None:
+            raise ValidationError({"geometry": _("Enter valid geometry coordinates.")})
+        try:
+            invalid = []
+            for position in positions:
+                if not position_in_projected_area(float(position[0]), float(position[1]), epsg):
+                    invalid.append(position)
+            if not invalid:
+                return False
+            previous_geometry = previous.get("geometry") if previous else None
+            unchanged = (
+                previous is not None
+                and previous["srs_epsg"] == epsg
+                and isinstance(previous_geometry, dict)
+                and previous_geometry.get("type") == geometry.get("type")
+                and previous_geometry.get("coordinates") == geometry.get("coordinates")
+            )
+            if unchanged:
+                return True
+            common = set(ARC1960_PROJECTED_EPSGS)
+            for position in positions:
+                common.intersection_update(possible_projected_epsgs(float(position[0]), float(position[1])))
+            west, south, east, north = projected_area_bounds(epsg)
+            message = _(
+                "Coordinates fall outside the approximate EPSG:%(epsg)s area of use. "
+                "Approximate projected bounds: easting %(west).0f to %(east).0f m; "
+                "northing %(south).0f to %(north).0f m."
+            ) % {"epsg": epsg, "west": west, "east": east, "south": south, "north": north}
+            if common:
+                message += " " + _("Possible codes for all positions: %(codes)s. Confirm the zone from the source.") % {
+                    "codes": ", ".join(f"EPSG:{code}" for code in sorted(common)),
+                }
+            else:
+                message += " " + _("No supported Arc 1960 UTM code fits all positions.")
+            raise ValidationError({"geometry": message})
+        except GeometryProjectionError as exc:
+            logging.getLogger(__name__).exception("Could not check projected geometry area")
+            raise ValidationError({
+                "geometry": _("Could not verify the EPSG area. Contact an administrator.")
+            }) from exc
+
     def clean(self) -> None:
         super().clean()
         errors: dict[str, str] = {}
@@ -826,6 +903,15 @@ class Geometry(MergeMixin, BaseModel):
                         "Longitude and latitude must be within valid ranges "
                         "for EPSG:4326, EPSG:4210, or an unknown coordinate system."
                     )
+                elif self.srs_epsg in ARC1960_PROJECTED_EPSGS:
+                    previous = (
+                        Geometry.objects.filter(pk=self.pk).values("geometry", "srs_epsg").first()
+                        if self.pk else None
+                    )
+                    try:
+                        self._projected_area_check(raw_geometry, self.srs_epsg, previous)
+                    except ValidationError as exc:
+                        errors["__all__"] = exc.message_dict["geometry"][0]
 
         if self.geometry_type not in (None, ""):
             if self.geometry_type not in GeometryType.values:
@@ -882,6 +968,34 @@ class Geometry(MergeMixin, BaseModel):
                 target_model._default_manager.select_for_update().filter(
                     pk=self.object_id
                 ).exists()
+
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                update_fields = set(update_fields)
+                kwargs["update_fields"] = update_fields
+                if not update_fields:
+                    return super().save(*args, **kwargs)
+            previous = (
+                Geometry.objects.select_for_update().filter(pk=self.pk).values(
+                    "geometry", "srs_epsg", "notes",
+                ).first()
+                if self.pk else None
+            )
+            effective_geometry = self.geometry
+            effective_epsg = self.srs_epsg
+            if previous is not None and update_fields is not None:
+                if "geometry" not in update_fields:
+                    effective_geometry = previous["geometry"]
+                if "srs_epsg" not in update_fields:
+                    effective_epsg = previous["srs_epsg"]
+            if self._projected_area_check(effective_geometry, effective_epsg, previous):
+                notes = self.notes
+                if previous is not None and update_fields is not None and "notes" not in update_fields:
+                    notes = previous["notes"]
+                if LEGACY_PROJECTED_WARNING not in (notes or ""):
+                    self.notes = "\n\n".join(filter(None, (notes, LEGACY_PROJECTED_WARNING)))
+                    if update_fields is not None:
+                        kwargs["update_fields"] = set(update_fields) | {"notes"}
 
             if self.is_main:
                 previous_mains = list(

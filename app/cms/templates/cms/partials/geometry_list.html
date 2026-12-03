@@ -1,4 +1,9 @@
 {% load i18n %}
+{% if messages %}
+  {% for message in messages %}
+    <p role="status" class="w3-pale-yellow w3-padding">{{ message }}</p>
+  {% endfor %}
+{% endif %}
 {% if can_edit_geometry %}
   <p><a class="w3-button w3-green w3-round" href="{% url geometry_add_route geometry_owner.pk %}"><i class="fa-solid fa-plus" aria-hidden="true"></i> {% trans "Add Geometry" %}</a></p>
 {% endif %}

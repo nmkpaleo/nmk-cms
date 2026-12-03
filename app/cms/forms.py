@@ -74,7 +74,7 @@ from cms.geometry_projection import (
     ARC1960_PROJECTED_EPSGS,
     MAP_EPSGS,
     GeometryProjectionError,
-    possible_kenya_projected_epsgs,
+    possible_projected_epsgs,
 )
 from cms.manual_import import (
     ManualImportError,
@@ -1185,6 +1185,16 @@ class GeometryForm(BaseW3ModelForm):
             {"epsg": str(epsg), "datum": datum, "system": system, "mapped": epsg in MAP_EPSGS}
             for epsg, datum, system in GUIDED_GEOMETRY_CRS
         ]
+        self.projected_legacy_warning = False
+        self.projected_check_unavailable = False
+        if self.instance.pk and self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS:
+            previous = {"geometry": self.instance.geometry, "srs_epsg": self.instance.srs_epsg}
+            try:
+                self.projected_legacy_warning = self.instance._projected_area_check(
+                    self.instance.geometry, self.instance.srs_epsg, previous,
+                )
+            except forms.ValidationError:
+                self.projected_check_unavailable = True
         self.fields["geometry_type"].required = True
         for field_name in (
             "geodetic_datum",
@@ -1348,7 +1358,7 @@ class GeometryForm(BaseW3ModelForm):
                 message = _("Select a supported Arc 1960 UTM EPSG code.")
                 if easting is not None and northing is not None:
                     try:
-                        candidates = possible_kenya_projected_epsgs(float(easting), float(northing))
+                        candidates = possible_projected_epsgs(float(easting), float(northing))
                     except GeometryProjectionError:
                         logging.getLogger(__name__).exception("Could not check projected CRS candidates")
                         message = _("Could not check possible EPSG codes. Contact an administrator.")
@@ -1356,13 +1366,13 @@ class GeometryForm(BaseW3ModelForm):
                         if candidates:
                             message = _(
                                 "Select a supported Arc 1960 UTM EPSG code. Possible codes "
-                                "within the approximate Kenya map area: %(codes)s. "
+                                "within their approximate EPSG areas of use: %(codes)s. "
                                 "Confirm the correct zone from the source or location."
                             ) % {"codes": ", ".join(f"EPSG:{code}" for code in candidates)}
                         else:
                             message = _(
                                 "None of the supported Arc 1960 UTM EPSG codes place these "
-                                "coordinates within the approximate Kenya map area."
+                                "coordinates within their approximate areas of use."
                             )
                 self.add_error("entry_mode", message)
             if self.instance.pk and self.original_srs_epsg not in ARC1960_PROJECTED_EPSGS:

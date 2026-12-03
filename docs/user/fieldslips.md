@@ -19,11 +19,15 @@ when records exist and lists the main geometry first.
    Arc 1960 UTM, choose **Easting and northing** and enter metres with the
    appropriate EPSG code: `21036` (36S), `21037` (37S), `21096` (36N),
    or `21097` (37N).
-   If the selected code is unsupported, the form suggests possible codes
-   based on the approximate Kenya map bounds, or says that none match those
-   bounds. This is a bounding box, not Kenya's exact border. More than one
-   code can match the same numbers: confirm the actual zone from the source
-   record or location; the suggestions do not identify it.
+   The form checks the selected code against its full EPSG area of use,
+   including for projected GeoJSON geometries. If coordinates do not fit,
+   it shows approximate projected bounds and possible codes, or says that no
+   supported code fits. The EPSG area is an approximate geographic bounding
+   box, not an exact national border. More than one code can match the same
+   numbers: confirm the actual zone from the source record or location.
+   To account for rounded WGS 84 EPSG bounds and Arc 1960 datum differences,
+   this check allows a 0.01-degree boundary margin. It cannot prove the
+   real location or establish whether a point is onshore.
 3. For other types, choose GeoJSON and enter a geometry object, or set EPSG
    to `4326` and use the drawing map. Draw separate shapes for multi-geometries,
    select **Use drawn geometry**, and then save.
@@ -35,10 +39,21 @@ when records exist and lists the main geometry first.
    alone; the server checks the combination.
 5. If the CRS is unknown, select **Unknown**. For a non-standard system,
    select **Advanced** and enter its metadata as recorded. Advanced values are
-   not checked for consistency. Existing custom and inconsistent values are
+   not checked for consistency. Known supported projected EPSG codes are
+   still checked in Advanced mode; unknown and unsupported systems cannot be
+   checked against an EPSG area. Existing custom and inconsistent values are
    preserved until changed; review any warning before correcting them.
    Record source, certainty and other metadata only when known. The first
    geometry must be main; making another one main transfers the flag.
+
+Existing projected coordinates outside their EPSG area can be saved unchanged.
+The form warns about them and adds a review warning to Geometry Notes once.
+Changing their coordinates or EPSG requires the new values to pass validation.
+That note remains until an editor removes it, even after correcting the data.
+Valid coordinates outside the approximate Kenya map area can be saved, but
+the form warns that the current map cannot display them.
+For programmatic changes, use the Geometry model's `save()` or `full_clean()`;
+Django bulk operations, queryset `update()`, and raw SQL bypass these checks.
 
 Map drawing uses WGS 84 decimal degrees and requires EPSG 4326; drawing
 projected or Arc 1960 geographic coordinates is not supported. Detail maps

@@ -12,6 +12,7 @@ ARC1960_GEOGRAPHIC_EPSG = 4210
 ARC1960_PROJECTED_EPSGS = (21036, 21037, 21096, 21097)
 ARC1960_EPSGS = (ARC1960_GEOGRAPHIC_EPSG, *ARC1960_PROJECTED_EPSGS)
 MAP_EPSGS = (4326, *ARC1960_EPSGS)
+AREA_BOUNDARY_MARGIN = 0.01
 
 
 class GeometryProjectionError(ValueError):
@@ -20,6 +21,68 @@ class GeometryProjectionError(ValueError):
 
 class GeometryPositionError(GeometryProjectionError):
     """A position cannot be displayed within the supported area."""
+
+
+@lru_cache(maxsize=len(ARC1960_PROJECTED_EPSGS))
+def _projected_area(epsg: int) -> tuple[
+    Transformer, tuple[float, float, float, float],
+    tuple[float, float, float, float], tuple[float, float, float, float],
+]:
+    try:
+        crs = CRS.from_epsg(epsg)
+        geographic = CRS.from_epsg(ARC1960_GEOGRAPHIC_EPSG)
+        area = crs.area_of_use
+        if area is None:
+            raise GeometryProjectionError("The coordinate system has no area of use.")
+        inverse = Transformer.from_crs(crs, geographic, always_xy=True)
+        forward = Transformer.from_crs(geographic, crs, always_xy=True)
+        bounds = (area.west, area.south, area.east, area.north)
+        projected = forward.transform_bounds(*bounds, densify_pts=101, errcheck=True)
+        west, south, east, north = bounds
+        expanded = forward.transform_bounds(
+            west - AREA_BOUNDARY_MARGIN, south - AREA_BOUNDARY_MARGIN,
+            east + AREA_BOUNDARY_MARGIN, north + AREA_BOUNDARY_MARGIN,
+            densify_pts=101, errcheck=True,
+        )
+        return inverse, bounds, projected, expanded
+    except ProjError as exc:
+        raise GeometryProjectionError("The coordinate system area is unavailable.") from exc
+
+
+def projected_area_bounds(epsg: int) -> tuple[float, float, float, float]:
+    """Return approximate projected bounds for a supported Arc 1960 UTM CRS."""
+    return _projected_area(epsg)[2]
+
+
+def position_in_projected_area(easting: float, northing: float, epsg: int) -> bool:
+    """Check a position against the CRS's approximate geographic area of use."""
+    if not math.isfinite(easting) or not math.isfinite(northing):
+        return False
+    inverse, (west, south, east, north), _, projected = _projected_area(epsg)
+    min_easting, min_northing, max_easting, max_northing = projected
+    if not (
+        min_easting - 100 <= easting <= max_easting + 100
+        and min_northing - 100 <= northing <= max_northing + 100
+    ):
+        return False
+    try:
+        longitude, latitude = inverse.transform(easting, northing, errcheck=False)
+    except (ProjError, OverflowError) as exc:
+        raise GeometryProjectionError("The coordinate system transformation failed.") from exc
+    if not math.isfinite(longitude) or not math.isfinite(latitude):
+        return False
+    # EPSG area bounds are rounded WGS 84 values; the inverse uses Arc 1960.
+    margin = AREA_BOUNDARY_MARGIN
+    return west - margin <= longitude <= east + margin and south - margin <= latitude <= north + margin
+
+
+def possible_projected_epsgs(easting: float, northing: float) -> list[int]:
+    """Find supported zones whose approximate EPSG areas contain the position."""
+    matches = []
+    for epsg in ARC1960_PROJECTED_EPSGS:
+        if position_in_projected_area(easting, northing, epsg):
+            matches.append(epsg)
+    return matches
 
 
 @lru_cache(maxsize=len(ARC1960_EPSGS))
@@ -101,16 +164,3 @@ def geometry_for_map(geometry: dict[str, Any], epsg: int | None) -> dict[str, An
     if not isinstance(geometry, dict) or "type" not in geometry or "coordinates" not in geometry:
         raise GeometryProjectionError("Invalid geometry.")
     return {**geometry, "coordinates": convert(geometry["coordinates"])}
-
-
-def possible_kenya_projected_epsgs(easting: float, northing: float) -> list[int]:
-    """Find possible Arc 1960 UTM codes using the map's approximate Kenya bounds."""
-    point = {"type": "Point", "coordinates": [easting, northing]}
-    matches = []
-    for epsg in ARC1960_PROJECTED_EPSGS:
-        try:
-            geometry_for_map(point, epsg)
-        except GeometryPositionError:
-            continue
-        matches.append(epsg)
-    return matches

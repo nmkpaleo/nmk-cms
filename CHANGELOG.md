@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Validate supported Arc 1960 projected coordinates against EPSG areas, suggest possible zones, and preserve flagged legacy geometries.
+
 - Identify the Locality by name in its geometry map hover captions.
 
 - Suggest possible Arc 1960 UTM EPSG codes for entered coordinates using approximate Kenya map bounds.

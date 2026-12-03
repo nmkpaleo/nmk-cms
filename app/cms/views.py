@@ -2589,7 +2589,10 @@ def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place | Locality, ge
         initial=initial,
     )
     if request.method == "POST" and form.is_valid():
-        form.save()
+        saved = form.save()
+        warning = saved.map_coverage_warning()
+        if warning:
+            messages.warning(request, warning)
         return redirect(detail_route, pk=owner.pk)
     response = render(
         request,
