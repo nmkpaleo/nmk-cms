@@ -235,7 +235,9 @@ class FieldSlipGeometryTests(FieldSlipTestCase):
         captions = [item["caption"] for item in response.context["map_geometries"]]
 
         self.assertEqual(captions, [
+            f"Field Slip FS-MAP-CAPTIONS | {fieldslip.verbatim_taxon} | {fieldslip.verbatim_element} | "
             f"Geometry #{main.pk}: Point (Main) | Certainty: Medium | Source: <Field notes>",
+            f"Field Slip FS-MAP-CAPTIONS | {fieldslip.verbatim_taxon} | {fieldslip.verbatim_element} | "
             f"Geometry #{other.pk}: LineString",
         ])
         self.assertNotContains(response, "Source: <Field notes>")

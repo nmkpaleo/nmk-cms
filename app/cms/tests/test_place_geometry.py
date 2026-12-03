@@ -339,6 +339,7 @@ class PlaceGeometryTests(TestCase):
         )
         captions = [entry["caption"] for entry in expanded.context["map_geometries"]]
         self.assertTrue(any("Place Child" in caption for caption in captions))
+        self.assertTrue(all(not caption.startswith("Geometry") for caption in captions))
         self.assertTrue(any("CHILD-LAYER-FIND" in caption for caption in captions))
         self.assertFalse(any("Place Other" in caption for caption in captions))
         self.client.force_login(self.viewer)

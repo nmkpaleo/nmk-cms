@@ -2350,12 +2350,14 @@ def _geometry_map_entry(geometry: Geometry, failures: list[int]) -> dict[str, An
     }
 
 
-def _fieldslip_geometry_map_entry(fieldslip: FieldSlip, geometry: Geometry, failures: list[int]) -> dict[str, Any] | None:
+def _fieldslip_geometry_map_entry(
+    fieldslip: FieldSlip, geometry: Geometry, failures: list[int], *, own: bool = False,
+) -> dict[str, Any] | None:
     entry = _geometry_map_entry(geometry, failures)
     if entry is None:
         return None
-    entry["kind"] = "fieldslip"
-    entry["layer"] = "fieldslip"
+    if not own:
+        entry.update(kind="fieldslip", layer="fieldslip")
     entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
         "number": fieldslip.field_number,
         "taxon": fieldslip.verbatim_taxon,
@@ -2487,7 +2489,7 @@ class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
             failures = context["map_projection_errors"] = []
             map_geometries = [
                 entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
-                if (entry := _geometry_map_entry(geometry, failures)) is not None
+                if (entry := _fieldslip_geometry_map_entry(self.object, geometry, failures, own=True)) is not None
             ]
             linked_owner_ids = list(accessions.values_list("specimen_prefix_id", "site_id"))
             locality_ids = {locality_id for locality_id, _ in linked_owner_ids if locality_id}
@@ -5604,7 +5606,9 @@ class PlaceDetailView(DetailView):
         failures = context["map_projection_errors"] = []
         context["map_geometries"] = [
             entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
-            if (entry := _geometry_map_entry(geometry, failures)) is not None
+            if (entry := _geographic_geometry_map_entry(
+                self.object, geometry, "place", failures, own=True,
+            )) is not None
         ]
         context["map_geometries"].extend(_related_geometry_map_entries(
             Locality.objects.filter(pk=self.object.locality_id), "locality", failures,
