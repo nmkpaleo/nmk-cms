@@ -2437,7 +2437,7 @@ def _related_fieldslip_map_entries(
 
 def _accession_map_entries(accessions: models.QuerySet, failures: list[int]) -> list[dict[str, Any]]:
     """Group accessions by the main geometry of their Place, else Locality."""
-    accessions = list(accessions.select_related("specimen_prefix", "site"))
+    accessions = list(accessions.select_related("collection", "specimen_prefix", "site"))
     owners = {
         Locality: {a.specimen_prefix_id for a in accessions},
         Place: {a.site_id for a in accessions if a.site_id},
@@ -2461,7 +2461,7 @@ def _accession_map_entries(accessions: models.QuerySet, failures: list[int]) -> 
         if entry is None:
             continue
         owner = members[0].site if model is Place else members[0].specimen_prefix
-        labels = [f"{a.specimen_prefix.abbreviation} {a.specimen_no}" for a in members]
+        labels = [str(a) for a in members]
         shown = ", ".join(labels[:10])
         if len(labels) > 10:
             shown += _(" and %(count)s more") % {"count": len(labels) - 10}

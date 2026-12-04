@@ -644,6 +644,21 @@ class PlaceGeometryTests(TestCase):
         self.assertIn("PG 30", by_point[(37.1, -1.4)])
         self.assertIn("PG 31", by_point[(36.8, -1.3)])
 
+    def test_overview_map_distinguishes_accession_instances(self):
+        first = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=40,
+        )
+        second = Accession.objects.create(
+            collection=self.collection, specimen_prefix=self.locality, specimen_no=40, instance_number=2,
+        )
+        Accession.objects.filter(pk__in=[first.pk, second.pk]).update(is_published=True)
+        self.geometry(self.locality)
+        self.client.force_login(self.viewer)
+        entries = self.client.get(reverse("geometry_map")).context["map_geometries"]
+        links = next(entry for entry in entries if entry["kind"] == "accession")["links"]
+        self.assertEqual(len({link["label"] for link in links}), 2)
+        self.assertIn("(#2)", [link["label"] for link in links][1])
+
     @override_settings(SECURE_REFERRER_POLICY="same-origin")
     def test_accession_map_handles_missing_site_and_no_visible_geometry(self):
         slip = self.slip("FIND-WITHOUT-SITE", None, 13)
