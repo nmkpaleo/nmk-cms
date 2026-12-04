@@ -1,0 +1,40 @@
+{% extends "base_generic.html" %}
+{% load i18n %}
+
+{% block title %}{% if locality %}{% trans "Locality Geometry" %}{% elif place %}{% trans "Place Geometry" %}{% else %}{% trans "Field Slip Geometry" %}{% endif %}{% endblock %}
+{% block content %}
+<main class="w3-container w3-margin-top w3-margin-bottom">
+  <h1>{% if locality %}{% trans "Locality Geometry" %}{% elif place %}{% trans "Place Geometry" %}{% else %}{% trans "Field Slip Geometry" %}{% endif %}</h1>
+  <p>{% if locality %}{{ locality.name }}{% elif place %}{{ place.name }}{% else %}{{ fieldslip.field_number }}{% endif %}</p>
+  <div class="w3-responsive">
+    <table class="w3-table-all w3-small">
+      <tbody>
+        <tr><th scope="row">{% trans "Main" %}</th><td>{{ geometry.is_main|yesno }}</td></tr>
+        <tr><th scope="row">{% trans "Type" %}</th><td>{{ geometry.geometry.type }}</td></tr>
+        <tr><th scope="row">{% trans "GeoJSON" %}</th><td><pre>{{ geometry.geometry }}</pre></td></tr>
+        <tr><th scope="row">{% trans "Geodetic datum" %}</th><td>{{ geometry.geodetic_datum|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Coordinate system" %}</th><td>{{ geometry.coordinate_system|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "EPSG" %}</th><td>{{ geometry.srs_epsg|default_if_none:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Georeference protocol" %}</th><td>{{ geometry.georeference_protocol|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Verification status" %}</th><td>{{ geometry.georeference_verification_status|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Georeference sources" %}</th><td>{{ geometry.georeference_sources|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Location certainty" %}</th><td>{{ geometry.get_location_certainty_display|default:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Uncertainty (meters)" %}</th><td>{{ geometry.coordinate_uncertainty_in_meters|default_if_none:"—" }}</td></tr>
+        <tr><th scope="row">{% trans "Notes" %}</th><td>{{ geometry.notes|default:"—" }}</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>
+    {% if locality %}
+      <a class="w3-button w3-white w3-border w3-round" href="{% url 'locality_detail' locality.pk %}">{% trans "Back to Locality" %}</a>
+      {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'locality_geometry_edit' locality.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% elif place %}
+      <a class="w3-button w3-white w3-border w3-round" href="{% url 'place_detail' place.pk %}">{% trans "Back to Place" %}</a>
+      {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'place_geometry_edit' place.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% else %}
+      <a class="w3-button w3-white w3-border w3-round" href="{% url 'fieldslip_detail' fieldslip.pk %}">{% trans "Back to Field Slip" %}</a>
+      {% if can_edit_geometry %}<a class="w3-button w3-blue w3-round" href="{% url 'fieldslip_geometry_edit' fieldslip.pk geometry.pk %}">{% trans "Edit" %}</a>{% endif %}
+    {% endif %}
+  </p>
+</main>
+{% endblock %}

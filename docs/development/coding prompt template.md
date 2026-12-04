@@ -11,9 +11,9 @@ Ground your implementation decisions in this dependency list generated from `app
 ### Core Framework & Runtime
 - asgiref >= 3.8.1
 - debugpy == 1.5.1
-- Django == 5.2.11
+- Django == 5.2.17
 - gunicorn == 23.0.0
-- sqlparse == 0.5.4
+- sqlparse == 0.6.0
 - watchdog >= 4.0.0
 
 ### Database, Caching & State
@@ -23,8 +23,8 @@ Ground your implementation decisions in this dependency list generated from `app
 
 ### Auth, Security & Identity
 - django-allauth >= 0.63.3
-- oauthlib == 3.2.2
-- PyJWT == 2.4.0
+- oauthlib == 4.0.1
+- PyJWT == 2.15.0
 - python3-openid == 3.2.0
 - requests-oauthlib == 1.3.1
 
@@ -41,10 +41,10 @@ Ground your implementation decisions in this dependency list generated from `app
 - pillow >= 10.4.0
 
 ### APIs, Networking & Utilities
-- idna == 3.7
+- idna == 3.15
 - python-dotenv >= 1.0.1
-- requests == 2.32.4
-- urllib3 == 2.6.3
+- requests == 2.33.0
+- urllib3 == 2.8.0
 
 ### Analytics, AI & Matching
 - matplotlib (unpinned)
@@ -57,8 +57,11 @@ Ground your implementation decisions in this dependency list generated from `app
 - seaborn (unpinned)
 
 ### Additional Dependencies
+- django-dbbackup == 5.4.0
 - django-qr-code == 4.2.0
+- django-recaptcha >= 4.1.0
 - pycparser == 2.21
+- pyproj == 3.6.1
 - pytesseract >= 0.3.10
 - pytest-django >= 4.8.0
 

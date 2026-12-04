@@ -6,6 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, Mapping, MutableMapping, Optional, cast
 
+from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models, transaction
@@ -582,6 +583,38 @@ def _log_merge(
     )
 
 
+def _move_generic_geometries(
+    source: Model, target: Model, *, dry_run: bool,
+) -> Dict[str, Dict[str, Any]]:
+    """Reassign geometries linked by generic relations from ``source`` to ``target``.
+
+    The target keeps its own main geometry; incoming main geometries lose the
+    main flag when the target already has one.
+    """
+
+    actions: Dict[str, Dict[str, Any]] = {}
+    for field in source._meta.private_fields:  # type: ignore[attr-defined]
+        if not isinstance(field, GenericRelation) or not hasattr(field.related_model, "is_main"):
+            continue
+        target_has_main = getattr(target, field.name).filter(is_main=True).exists()
+        moved = demoted = 0
+        for geometry in list(getattr(source, field.name).order_by("-is_main", "pk")):
+            keep_main = geometry.is_main and not target_has_main
+            if geometry.is_main and not keep_main:
+                demoted += 1
+            moved += 1
+            if keep_main:
+                target_has_main = True
+            if dry_run:
+                continue
+            geometry.object_id = target.pk
+            geometry.is_main = keep_main
+            geometry.save(update_fields=("object_id", "is_main"))
+        if moved:
+            actions[field.name] = {"action": "reassign", "updated": moved, "demoted_main": demoted}
+    return actions
+
+
 def merge_records(
     source: MergeMixin,
     target: MergeMixin,
@@ -691,6 +724,8 @@ def merge_records(
             )
             if result:
                 relation_actions[relation_name] = dict(result)
+
+        relation_actions.update(_move_generic_geometries(source, target, dry_run=dry_run))
 
         if isinstance(relation_strategy_overrides, Mapping):
             for name in relation_strategy_overrides:

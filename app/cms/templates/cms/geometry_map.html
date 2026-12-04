@@ -1,0 +1,38 @@
+{% extends "base_generic.html" %}
+{% load i18n static %}
+
+{% block extra_head %}
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+{% endblock %}
+
+{% block title %}{% trans "Map" %}{% endblock %}
+
+{% block content %}
+<main class="w3-container w3-margin-top" role="main">
+  <header class="w3-padding-16">
+    <h1 class="w3-margin-0">{% trans "Map" %}</h1>
+  </header>
+  <section aria-labelledby="overview-map-heading">
+    <h2 id="overview-map-heading" class="w3-large">{% trans "Locations" %}</h2>
+    {% if map_geometries or map_layers %}
+      <div id="overview-geometry-map" class="nmk-geometry-map nmk-geometry-map-large" aria-label="{% trans 'Map of localities, places, accessions and field slips' %}"></div>
+      <p id="overview-map-error" role="status"></p>
+      {{ map_geometries|json_script:"overview-map-data" }}
+      {{ map_layers|json_script:"overview-map-layers" }}
+      <p class="w3-small">{% trans "Use the map layer control to select what is displayed. Localities are teal and main Place geometries are blue. Accessions are red and are shown at the main geometry of their Place, or of their Locality if no Place geometry exists. Field Slips are purple." %}</p>
+    {% else %}
+      <p class="w3-panel w3-pale-yellow" role="status">{% trans "No mappable geometries are available." %}</p>
+    {% endif %}
+    {% include "cms/partials/geometry_map_projection_note.html" %}
+  </section>
+</main>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ block.super }}
+  {% if map_geometries or map_layers %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
+    <script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>
+  {% endif %}
+{% endblock %}

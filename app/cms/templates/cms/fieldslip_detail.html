@@ -1,5 +1,11 @@
 {% extends "base_generic.html" %}
-{% load i18n %}
+{% load i18n static %}
+
+{% block extra_head %}
+  {% if can_edit_geometry and map_geometries %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  {% endif %}
+{% endblock %}
 
 {% block title %}{% blocktrans %}Field Slip {{ fieldslip.field_number }}{% endblocktrans %}{% endblock %}
 
@@ -13,10 +19,10 @@
       <p class="w3-text-gray">{{ fieldslip.collector }}</p>
     </div>
     <div class="w3-col s12 m4 w3-right-align w3-margin-top">
-      <a href="{% url 'fieldslip_edit' fieldslip.pk %}" class="w3-button w3-blue w3-round" aria-label="{% trans 'Edit field slip' %}">
+      {% if can_edit_geometry %}<a href="{% url 'fieldslip_edit' fieldslip.pk %}" class="w3-button w3-blue w3-round" aria-label="{% trans 'Edit field slip' %}">
         <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
         <span class="w3-hide-small w3-margin-left">{% trans "Edit Field Slip" %}</span>
-      </a>
+      </a>{% endif %}
     </div>
   </header>
 
@@ -47,6 +53,31 @@
           <tr><th scope="row">{% trans "Verbatim longitude" %}</th><td>{{ fieldslip.verbatim_longitude|default:"—" }}</td></tr>
           <tr><th scope="row">{% trans "Verbatim elevation" %}</th><td>{{ fieldslip.verbatim_elevation|default:"—" }}</td></tr>
           <tr><th scope="row">{% trans "Verbatim coordinate system" %}</th><td>{{ fieldslip.verbatim_coordinate_system|default:"—" }}</td></tr>
+          <tr id="fieldslip-geometry-accordion-row">
+            <td colspan="2">
+              <details
+                id="fieldslip-geometry-accordion"
+                class="fieldslip-geometry-accordion"
+                {% if geometries or map_projection_errors %}open{% endif %}
+              >
+                <summary>{% trans "Field Slip Geometry" %}</summary>
+                <div class="w3-container w3-padding">
+                  {% include "cms/partials/geometry_list.html" with geometry_owner=fieldslip geometry_add_route="fieldslip_geometry_add" geometry_detail_route="fieldslip_geometry_detail" geometry_edit_route="fieldslip_geometry_edit" %}
+                  {% if can_edit_geometry %}
+                    {% if map_geometries %}
+                      <h3 class="w3-large">{% trans "Geometry map" %}</h3>
+                      <div id="fieldslip-geometry-map" class="nmk-geometry-map" aria-label="{% trans 'Field Slip geometry map' %}"></div>
+                      <p id="fieldslip-map-error" role="status"></p>
+                      {{ map_geometries|json_script:"fieldslip-map-data" }}
+                      {{ map_layers|json_script:"fieldslip-map-layers" }}
+                      <p class="w3-small">{% trans "Use the map layer control to show related Localities and Places. Localities are teal; main Field Slip and Place geometries are blue and others are orange." %}</p>
+                    {% endif %}
+                    {% include "cms/partials/geometry_map_projection_note.html" %}
+                  {% endif %}
+                </div>
+              </details>
+            </td>
+          </tr>
           <tr class="fieldslip-group-row"><th id="fieldslip-media-heading" scope="colgroup" colspan="2">{% trans "Aerial photo" %}</th></tr>
           <tr>
             <th scope="row">{% trans "Aerial photo" %}</th>
@@ -143,5 +174,14 @@
   {% blocktrans asvar related_accessions_empty %}No related accessions recorded for this field slip.{% endblocktrans %}
   {% include "cms/partials/accession_basic_list.html" with accessions=accessions section_id="fieldslip-related-accessions" section_icon="fa-diagram-project" section_title=related_accessions_title empty_message=related_accessions_empty show_staff_columns=show_accession_staff_columns section_class="fieldslip-detail-section" %}
 </main>
+{% endblock %}
+
+{% block extra_scripts %}
+  {{ block.super }}
+  {% if can_edit_geometry and map_geometries %}
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+    <script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
+    <script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>
+  {% endif %}
 {% endblock %}
 

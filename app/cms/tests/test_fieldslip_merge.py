@@ -21,7 +21,10 @@ from cms.models import (
     AccessionFieldSlip,
     Collection,
     FieldSlip,
+    Geometry,
     Locality,
+    Place,
+    PlaceType,
 )
 
 
@@ -82,6 +85,56 @@ class FieldSlipMergeDeduplicationTests(TransactionTestCase):
             fieldslip=self.source,
         )
         return target_link, duplicate_link, unique_link
+
+    def _point(self, owner, *, is_main, x=36.8):
+        return Geometry.objects.create(
+            target=owner, is_main=is_main, srs_epsg=4326, geometry_type="Point",
+            geometry={"type": "Point", "coordinates": [x, -1.3]},
+        )
+
+    def test_merge_moves_geometries_and_keeps_target_main(self) -> None:
+        target_main = self._point(self.target, is_main=True)
+        source_main = self._point(self.source, is_main=True, x=37.0)
+        source_other = self._point(self.source, is_main=False, x=37.1)
+
+        result = merge_records(self.source, self.target, strategy_map=None, archive=False)
+
+        self.assertEqual(Geometry.objects.filter(pk__in=[source_main.pk, source_other.pk]).count(), 2)
+        self.assertEqual(self.target.geometries.count(), 3)
+        self.assertEqual(list(self.target.geometries.filter(is_main=True)), [target_main])
+        self.assertEqual(
+            result.relation_actions["geometries"],
+            {"action": "reassign", "updated": 2, "demoted_main": 1},
+        )
+
+    def test_merge_keeps_source_main_when_target_has_none(self) -> None:
+        source_main = self._point(self.source, is_main=True)
+
+        merge_records(self.source, self.target, strategy_map=None, archive=False)
+
+        source_main.refresh_from_db()
+        self.assertTrue(source_main.is_main)
+        self.assertEqual(source_main.object_id, self.target.pk)
+
+    def test_merge_dry_run_leaves_geometries_in_place(self) -> None:
+        source_main = self._point(self.source, is_main=True)
+
+        result = merge_records(self.source, self.target, strategy_map=None, dry_run=True, archive=False)
+
+        source_main.refresh_from_db()
+        self.assertEqual(source_main.object_id, self.source.pk)
+        self.assertEqual(result.relation_actions["geometries"]["updated"], 1)
+
+    def test_place_merge_moves_geometries(self) -> None:
+        place_target = Place.objects.create(locality=self.locality, name="T", place_type=PlaceType.SITE)
+        place_source = Place.objects.create(locality=self.locality, name="S", place_type=PlaceType.SITE)
+        geometry = self._point(place_source, is_main=True)
+
+        merge_records(place_source, place_target, strategy_map=None, archive=False)
+
+        geometry.refresh_from_db()
+        self.assertEqual(geometry.object_id, place_target.pk)
+        self.assertTrue(geometry.is_main)
 
     def test_merge_skips_duplicate_accession_links(self) -> None:
         self._create_accession_links()

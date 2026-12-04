@@ -1,0 +1,5 @@
+{% load i18n %}
+<p class="w3-small">{% trans "Maps support EPSG:4326 and Kenya onshore Arc 1960 (EPSG:4210, 21036, 21037, 21096 and 21097). Unknown and other coordinate systems are not mapped. Arc 1960 coordinates are converted for display only, with approximately 6 m transformation accuracy. Confirm that locations are onshore and within Kenya; the automatic area check cannot determine this." %}</p>
+{% if map_projection_errors %}
+  <p role="alert" class="w3-text-red">{% blocktrans with ids=map_projection_errors|join:", " %}Could not display geometry IDs {{ ids }}. Check their coordinate system and Kenya location, or contact an administrator.{% endblocktrans %}</p>
+{% endif %}

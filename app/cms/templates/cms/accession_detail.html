@@ -3,6 +3,12 @@
 
 {% block title %}{% blocktrans with accession_number=accession %}Accession {{ accession_number }}{% endblocktrans %}{% endblock %}
 
+{% block extra_head %}
+  {% if map_geometries %}
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+  {% endif %}
+{% endblock %}
+
 {% block content %}
 <main class="w3-container w3-margin-top accession-detail-page" role="main">
   <header class="w3-row w3-padding-16 w3-border-bottom w3-white w3-round-large" aria-labelledby="accession-details-heading">
@@ -114,6 +120,11 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{% if map_geometries %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
+<script src="{% static 'js/fieldslip_geometry_map.js' %}"></script>
+{% endif %}
 <script src="{% static 'cms/js/accession_media_preview.js' %}" defer></script>
 <script>
   (function () {
