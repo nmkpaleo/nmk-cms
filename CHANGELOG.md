@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move geometries to the target when merging Places or Field Slips; the target keeps its main geometry and incoming main flags are cleared.
+
 - Add a Map page in the top navigation showing selectable Localities, Places, Accessions and Field Slips, following existing visibility rules.
 
 - Validate supported Arc 1960 projected coordinates against EPSG areas, suggest possible zones, and preserve flagged legacy geometries.
