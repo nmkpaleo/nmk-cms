@@ -50,9 +50,18 @@
             const list = document.createElement("ul");
             list.className = "nmk-map-links";
             item.links.forEach((link) => {
+                let target;
+                try {
+                    target = new URL(link.url, window.location.origin);
+                } catch (_error) {
+                    return;
+                }
+                if (target.origin !== window.location.origin || !["http:", "https:"].includes(target.protocol)) {
+                    return;
+                }
                 const entry = document.createElement("li");
                 const anchor = document.createElement("a");
-                anchor.href = link.url;
+                anchor.setAttribute("href", target.pathname + target.search);
                 anchor.target = "_blank";
                 anchor.rel = "noopener";
                 anchor.textContent = `${link.label} (opens in a new tab)`;
