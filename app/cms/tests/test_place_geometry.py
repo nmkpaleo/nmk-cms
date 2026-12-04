@@ -610,6 +610,9 @@ class PlaceGeometryTests(TestCase):
                 self.assertTrue(all(layer["visible"] for layer in response.context["map_layers"]))
                 self.assertContains(response, 'id="overview-geometry-map"')
                 self.assertContains(response, present)
+                for entry in entries:
+                    self.assertTrue(entry["links"])
+                    self.assertTrue(all(link["url"].startswith("/") for link in entry["links"]))
                 if absent:
                     self.assertNotContains(response, absent)
                     self.assertNotContains(response, "37.987654")

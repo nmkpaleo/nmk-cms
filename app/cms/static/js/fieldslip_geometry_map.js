@@ -46,6 +46,21 @@
         const caption = document.createElement("span");
         caption.textContent = item.caption;
         layer.bindTooltip(caption);
+        if (Array.isArray(item.links) && item.links.length) {
+            const list = document.createElement("ul");
+            list.className = "nmk-map-links";
+            item.links.forEach((link) => {
+                const entry = document.createElement("li");
+                const anchor = document.createElement("a");
+                anchor.href = link.url;
+                anchor.target = "_blank";
+                anchor.rel = "noopener";
+                anchor.textContent = `${link.label} (opens in a new tab)`;
+                entry.appendChild(anchor);
+                list.appendChild(entry);
+            });
+            layer.bindPopup(list);
+        }
         groups.get(item.layer || "own").addLayer(layer);
     });
     options.forEach((option) => {

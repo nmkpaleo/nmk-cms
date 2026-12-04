@@ -101,7 +101,8 @@ northing 1,000,000 m is not EPSG 21037 and must not be labelled as such.
 ## Map page
 
 Signed-in users can open **Map** in the top navigation to see a large map.
-Use the layer control to select which entities are displayed:
+Use the layer control to select which entities are displayed. Click a feature to
+open a link to its Locality, Place, Accession or Field Slip page in a new tab:
 
 - **Localities** and **Places**: their main geometries.
 - **Accessions**: grouped at the main geometry of the accession's Place, or of

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add click-through links on Map features that open the Locality, Place, Accession or Field Slip in a new tab.
+
 - Move geometries to the target when merging Places or Field Slips; the target keeps its main geometry and incoming main flags are cleared.
 
 - Add a Map page in the top navigation showing selectable Localities, Places, Accessions and Field Slips, following existing visibility rules.
