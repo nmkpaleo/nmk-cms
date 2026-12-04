@@ -32,6 +32,7 @@ from django.db.models.functions import Cast, Coalesce, Concat, Greatest, Lower, 
 from django.db.models.functions.window import RowNumber
 from django.http import HttpRequest, JsonResponse
 from django.utils.decorators import method_decorator
+from django.utils.functional import Promise
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
@@ -68,6 +69,7 @@ from django.core.exceptions import FieldDoesNotExist, ValidationError
 from django.forms import BaseFormSet, formset_factory, modelformset_factory
 from django.forms.widgets import Media as FormsMedia
 from django.http import Http404, HttpResponse, HttpResponseForbidden
+from django.contrib.contenttypes.models import ContentType
 from django.shortcuts import get_object_or_404, render, redirect
 from django.urls import reverse_lazy, reverse
 from django.utils import timezone
@@ -80,6 +82,7 @@ from django.core.serializers.json import DjangoJSONEncoder
 from django.core.exceptions import PermissionDenied
 from .taxonomy.combined import TaxonomySyncService
 from .taxon_identity import normalize_taxon_label, parse_taxon_label
+from .geometry_projection import ARC1960_EPSGS, MAP_EPSGS, GeometryProjectionError, geometry_for_map
 
 User = get_user_model()
 
@@ -101,6 +104,7 @@ from cms.forms import (
     DrawerRegisterForm,
     FieldSlipForm,
     FieldSlipMergeForm,
+    GeometryForm,
     LocalityForm,
     ManualQCImportForm,
     ManualImportSummary,
@@ -131,6 +135,7 @@ from cms.models import (
     Collection,
     Comment,
     FieldSlip,
+    Geometry,
     Media,
     NatureOfSpecimen,
     Identification,
@@ -226,6 +231,13 @@ def is_collection_manager(user):
     if not getattr(user, "is_authenticated", False):
         return False
     return user.is_superuser or user.groups.filter(name="Collection Managers").exists()
+
+
+def can_view_fieldslips(user):
+    return user.is_authenticated and (
+        user.is_superuser
+        or user.groups.filter(name__in=["Collection Managers", "Curators"]).exists()
+    )
 
 
 class CollectionManagerAccessMixin(UserPassesTestMixin):
@@ -2303,10 +2315,207 @@ def _with_fieldslip_sedimentary_related(queryset):
     ).select_related("matrix_grain_size")
 
 
-class FieldSlipDetailView(DetailView):
+def _geometry_map_entry(geometry: Geometry, failures: list[int]) -> dict[str, Any] | None:
+    try:
+        mapped_geometry = geometry_for_map(geometry.geometry, geometry.srs_epsg)
+    except GeometryProjectionError as exc:
+        logging.getLogger(__name__).warning("Could not map geometry %s: %s", geometry.pk, exc)
+        failures.append(geometry.pk)
+        return None
+    caption = _("Geometry #%(id)s: %(type)s") % {
+        "id": geometry.pk,
+        "type": geometry.geometry["type"],
+    }
+    if geometry.is_main:
+        caption += _(" (Main)")
+    if geometry.location_certainty:
+        caption += _(" | Certainty: %(certainty)s") % {
+            "certainty": geometry.get_location_certainty_display(),
+        }
+    if geometry.georeference_sources:
+        caption += _(" | Source: %(source)s") % {
+            "source": geometry.georeference_sources,
+        }
+    if geometry.srs_epsg in ARC1960_EPSGS:
+        caption += _(" | EPSG:%(epsg)s; converted for display (approximately 6 m)") % {
+            "epsg": geometry.srs_epsg,
+        }
+        if geometry.geometry["type"] == "Point":
+            caption += _(" | Original coordinates: %(coordinates)s") % {
+                "coordinates": ", ".join(str(value) for value in geometry.geometry["coordinates"][:2]),
+            }
+    return {
+        "geometry": mapped_geometry,
+        "is_main": geometry.is_main,
+        "caption": caption,
+    }
+
+
+def _fieldslip_geometry_map_entry(
+    fieldslip: FieldSlip, geometry: Geometry, failures: list[int], *, own: bool = False,
+) -> dict[str, Any] | None:
+    entry = _geometry_map_entry(geometry, failures)
+    if entry is None:
+        return None
+    if not own:
+        entry.update(kind="fieldslip", layer="fieldslip")
+    entry["caption"] = _("Field Slip %(number)s | %(taxon)s | %(element)s | %(geometry)s") % {
+        "number": fieldslip.field_number,
+        "taxon": fieldslip.verbatim_taxon,
+        "element": fieldslip.verbatim_element,
+        "geometry": entry["caption"],
+    }
+    return entry
+
+
+def _geographic_geometry_map_entry(
+    owner: Locality | Place, geometry: Geometry, kind: str, failures: list[int],
+    *, own: bool = False,
+) -> dict[str, Any] | None:
+    label = {"locality": _("Locality"), "place": _("Place")}[kind]
+    entry = _geometry_map_entry(geometry, failures)
+    if entry is None:
+        return None
+    if not own:
+        entry.update(kind=kind, layer=kind)
+    entry["caption"] = _("%(kind)s %(name)s | %(geometry)s") % {
+        "kind": label, "name": owner.name, "geometry": entry["caption"],
+    }
+    return entry
+
+
+def _main_geometry_filters(main_only: bool) -> dict[str, Any]:
+    return {"is_main": True} if main_only else {}
+
+
+def _related_geometry_map_entries(
+    owners: models.QuerySet, kind: str, failures: list[int], *, main_only: bool = False,
+) -> list[dict[str, Any]]:
+    extra = _main_geometry_filters(main_only)
+    owners = owners.filter(
+        geometries__srs_epsg__in=MAP_EPSGS,
+        **{f"geometries__{key}": value for key, value in extra.items()},
+    ).distinct().prefetch_related(
+        Prefetch(
+            "geometries",
+            queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS, **extra).order_by("-is_main", "pk"),
+        )
+    )
+    return [
+        entry
+        for owner in owners for geometry in owner.geometries.all()
+        if (entry := _geographic_geometry_map_entry(owner, geometry, kind, failures)) is not None
+        and (not main_only or _add_map_link(entry, str(owner), kind, owner.pk))
+    ]
+
+
+def _add_map_link(entry: dict[str, Any], label: str, kind: str, pk: int) -> bool:
+    entry["links"] = [{"label": label, "kind": kind, "id": pk}]
+    return True
+
+
+def _related_fieldslip_map_entries(
+    slips: models.QuerySet, failures: list[int], *, main_only: bool = False,
+) -> list[dict[str, Any]]:
+    extra = _main_geometry_filters(main_only)
+    slips = slips.filter(
+        geometries__srs_epsg__in=MAP_EPSGS,
+        **{f"geometries__{key}": value for key, value in extra.items()},
+    ).distinct().prefetch_related(
+        Prefetch(
+            "geometries",
+            queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS, **extra).order_by("-is_main", "pk"),
+        )
+    )
+    return [
+        entry
+        for slip in slips for geometry in slip.geometries.all()
+        if (entry := _fieldslip_geometry_map_entry(slip, geometry, failures)) is not None
+        and (not main_only or _add_map_link(entry, str(slip), "fieldslip", slip.pk))
+    ]
+
+
+def _accession_map_entries(accessions: models.QuerySet, failures: list[int]) -> list[dict[str, Any]]:
+    """Group accessions by the main geometry of their Place, else Locality."""
+    accessions = list(accessions.select_related("collection", "specimen_prefix", "site"))
+    owners = {
+        Locality: {a.specimen_prefix_id for a in accessions},
+        Place: {a.site_id for a in accessions if a.site_id},
+    }
+    main_geometries: dict[tuple[type, int], Geometry] = {}
+    for model, ids in owners.items():
+        content_type = ContentType.objects.get_for_model(model)
+        for geometry in Geometry.objects.filter(
+            content_type=content_type, object_id__in=ids, is_main=True, srs_epsg__in=MAP_EPSGS,
+        ):
+            main_geometries[(model, geometry.object_id)] = geometry
+    groups: dict[tuple[type, int], list[Accession]] = {}
+    for accession in accessions:
+        for model, owner_id in ((Place, accession.site_id), (Locality, accession.specimen_prefix_id)):
+            if owner_id and (model, owner_id) in main_geometries:
+                groups.setdefault((model, owner_id), []).append(accession)
+                break
+    entries = []
+    for (model, owner_id), members in groups.items():
+        entry = _geometry_map_entry(main_geometries[(model, owner_id)], failures)
+        if entry is None:
+            continue
+        owner = members[0].site if model is Place else members[0].specimen_prefix
+        labels = [str(a) for a in members]
+        shown = ", ".join(labels[:10])
+        if len(labels) > 10:
+            shown += _(" and %(count)s more") % {"count": len(labels) - 10}
+        entry.update(
+            kind="accession", layer="accession",
+            links=[
+                {"label": label, "kind": "accession", "id": accession.pk}
+                for label, accession in zip(labels[:10], members)
+            ],
+            caption=_("Accessions (%(count)s) at %(owner)s | %(labels)s") % {
+                "count": len(labels), "owner": owner.name, "labels": shown,
+            },
+        )
+        entries.append(entry)
+    return entries
+
+
+def _geometry_map_layers(
+    entries: list[dict[str, Any]], own_label: str | Promise | None, *, accession: bool = False,
+) -> list[dict[str, Any]]:
+    available = {entry.get("layer", "own") for entry in entries}
+    options = [
+        ("own", own_label),
+        ("locality", _("Localities")),
+        ("place", _("Places")),
+        ("fieldslip", _("Field Slips")),
+        ("accession", _("Accessions")),
+    ]
+    return [
+        {
+            "id": layer,
+            "label": label,
+            "visible": layer == "own" or (
+                accession and layer in {"locality", "place", "fieldslip", "accession"}
+            ),
+        }
+        for layer, label in options if layer in available
+    ]
+
+
+class FieldSlipDetailView(LoginRequiredMixin, UserPassesTestMixin, DetailView):
+    object: FieldSlip
     model = FieldSlip
     template_name = 'cms/fieldslip_detail.html'
     context_object_name = 'fieldslip'
+
+    def test_func(self):
+        return can_view_fieldslips(self.request.user)
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
 
     def get_queryset(self):
         accession_link_prefetch = Prefetch(
@@ -2342,8 +2551,127 @@ class FieldSlipDetailView(DetailView):
         context["accessions"] = accessions
         context["can_view_unpublished_accessions"] = can_view_unpublished
         context["show_accession_staff_columns"] = can_view_unpublished
+        geometries = list(self.object.geometries.order_by("-is_main", "pk"))
+        context["geometries"] = geometries
+        context["can_edit_geometry"] = is_collection_manager(user)
+        if context["can_edit_geometry"]:
+            failures = context["map_projection_errors"] = []
+            map_geometries = [
+                entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
+                if (entry := _fieldslip_geometry_map_entry(self.object, geometry, failures, own=True)) is not None
+            ]
+            linked_owner_ids = list(accessions.values_list("specimen_prefix_id", "site_id"))
+            locality_ids = {locality_id for locality_id, _ in linked_owner_ids if locality_id}
+            place_ids = {place_id for _, place_id in linked_owner_ids if place_id}
+            map_geometries.extend(_related_geometry_map_entries(
+                Locality.objects.filter(pk__in=locality_ids), "locality", failures,
+            ))
+            map_geometries.extend(_related_geometry_map_entries(
+                Place.objects.filter(pk__in=place_ids), "place", failures,
+            ))
+            context["map_geometries"] = map_geometries
+            context["map_layers"] = _geometry_map_layers(map_geometries, _("This Field Slip"))
 
         return context
+
+
+@login_required
+def fieldslip_geometry_detail(request, pk, geometry_id):
+    if not can_view_fieldslips(request.user):
+        raise PermissionDenied
+    fieldslip = get_object_or_404(FieldSlip, pk=pk)
+    geometry = get_object_or_404(fieldslip.geometries, pk=geometry_id)
+    return render(
+        request,
+        "cms/fieldslip_geometry_detail.html",
+        {
+            "fieldslip": fieldslip,
+            "geometry": geometry,
+            "can_edit_geometry": is_collection_manager(request.user),
+        },
+    )
+
+
+@login_required
+@user_passes_test(is_collection_manager)
+def fieldslip_geometry_edit(request, pk, geometry_id=None):
+    fieldslip = get_object_or_404(FieldSlip, pk=pk)
+    return _geometry_edit(request, fieldslip, geometry_id)
+
+
+@login_required
+def place_geometry_detail(request, pk, geometry_id):
+    place = get_object_or_404(Place, pk=pk)
+    geometry = get_object_or_404(place.geometries, pk=geometry_id)
+    return render(request, "cms/fieldslip_geometry_detail.html", {
+        "place": place,
+        "geometry": geometry,
+        "can_edit_geometry": can_manage_places(request.user),
+    })
+
+
+@login_required
+@user_passes_test(can_manage_places)
+def place_geometry_edit(request, pk, geometry_id=None):
+    place = get_object_or_404(Place, pk=pk)
+    return _geometry_edit(request, place, geometry_id)
+
+
+@login_required
+def locality_geometry_detail(request: HttpRequest, pk: int, geometry_id: int) -> HttpResponse:
+    locality = get_object_or_404(Locality, pk=pk)
+    geometry = get_object_or_404(locality.geometries, pk=geometry_id)
+    return render(request, "cms/fieldslip_geometry_detail.html", {
+        "locality": locality,
+        "geometry": geometry,
+        "can_edit_geometry": is_collection_manager(request.user),
+    })
+
+
+@login_required
+@user_passes_test(is_collection_manager)
+def locality_geometry_edit(
+    request: HttpRequest, pk: int, geometry_id: int | None = None,
+) -> HttpResponse:
+    locality = get_object_or_404(Locality, pk=pk)
+    return _geometry_edit(request, locality, geometry_id)
+
+
+def _geometry_edit(request: HttpRequest, owner: FieldSlip | Place | Locality, geometry_id: int | None) -> HttpResponse:
+    if isinstance(owner, Locality):
+        owner_name, detail_route = "locality", "locality_detail"
+    elif isinstance(owner, Place):
+        owner_name, detail_route = "place", "place_detail"
+    else:
+        owner_name, detail_route = "fieldslip", "fieldslip_detail"
+    geometry = (
+        get_object_or_404(owner.geometries, pk=geometry_id)
+        if geometry_id is not None
+        else Geometry(target=owner)
+    )
+    initial = (
+        {"is_main": not owner.geometries.exists()}
+        if geometry_id is None
+        else None
+    )
+    form = GeometryForm(
+        request.POST if request.method == "POST" else None,
+        instance=geometry,
+        initial=initial,
+    )
+    if request.method == "POST" and form.is_valid():
+        saved = form.save()
+        warning = saved.map_coverage_warning()
+        if warning:
+            messages.warning(request, warning)
+        return redirect(detail_route, pk=owner.pk)
+    response = render(
+        request,
+        "cms/fieldslip_geometry_form.html",
+        {owner_name: owner, "form": form},
+    )
+    response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
     model = FieldSlip
@@ -2356,10 +2684,7 @@ class FieldSlipListView(LoginRequiredMixin, UserPassesTestMixin, FilterView):
         return _with_fieldslip_sedimentary_related(super().get_queryset())
 
     def test_func(self):
-        user = self.request.user
-        return user.is_superuser or user.groups.filter(
-            name__in=["Collection Managers", "Curators"]
-        ).exists()
+        return can_view_fieldslips(self.request.user)
 
 class MediaLicensingView(TemplateView):
     template_name = "cms/media_licensing.html"
@@ -2389,6 +2714,12 @@ class AccessionDetailView(DetailView):
     template_name = 'cms/accession_detail.html'
     context_object_name = 'accession'
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get(self, request, *args, **kwargs):
         requested = get_object_or_404(Accession.objects.select_related("merged_into"), pk=kwargs["pk"])
         if requested.merged_into_id:
@@ -2411,10 +2742,18 @@ class AccessionDetailView(DetailView):
         else:
             filtered = qs.filter(is_published=True)
 
+        fieldslip_links = AccessionFieldSlip.objects.select_related("fieldslip")
+        if is_collection_manager(user):
+            fieldslip_links = fieldslip_links.prefetch_related(
+                Prefetch(
+                    "fieldslip__geometries",
+                    queryset=Geometry.objects.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"),
+                )
+            )
         return prefetch_accession_related(filtered).prefetch_related(
             Prefetch(
                 'fieldslip_links',
-                queryset=AccessionFieldSlip.objects.select_related('fieldslip'),
+                queryset=fieldslip_links,
             ),
             Prefetch(
                 'specimen_geologies',
@@ -2441,6 +2780,26 @@ class AccessionDetailView(DetailView):
         geologies = list(accession.specimen_geologies.all())
         comments = list(accession.comments.all())
         accession_rows = list(accession.accessionrow_set.all())
+
+        map_geometries = []
+        failures = context["map_projection_errors"] = []
+        for owner, kind in (
+            (accession.specimen_prefix, "locality"),
+            (accession.site, "place"),
+        ):
+            if owner is not None:
+                for geometry in owner.geometries.filter(srs_epsg__in=MAP_EPSGS).order_by("-is_main", "pk"):
+                    entry = _geographic_geometry_map_entry(owner, geometry, kind, failures)
+                    if entry is not None:
+                        map_geometries.append(entry)
+        if is_collection_manager(self.request.user):
+            for link in related_fieldslips:
+                for geometry in link.fieldslip.geometries.all():
+                    entry = _fieldslip_geometry_map_entry(link.fieldslip, geometry, failures)
+                    if entry is not None:
+                        map_geometries.append(entry)
+        context["map_geometries"] = map_geometries
+        context["map_layers"] = _geometry_map_layers(map_geometries, None, accession=True)
 
         (
             first_identifications,
@@ -5188,14 +5547,79 @@ class LocalityPrintView(TemplateView):
 
 
 @method_decorator(login_required, name="dispatch")
-class LocalityDetailView(DetailView):
-    model = Locality
-    template_name = 'cms/locality_detail.html'
-    context_object_name = 'locality'
-    
+class GeometryMapView(TemplateView):
+    """Large map of Localities, Places, Accessions and Field Slips."""
+    template_name = "cms/geometry_map.html"
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         user = self.request.user
+        failures = context["map_projection_errors"] = []
+        entries = _related_geometry_map_entries(Locality.objects.all(), "locality", failures, main_only=True)
+        entries += _related_geometry_map_entries(Place.objects.all(), "place", failures, main_only=True)
+        accessions = Accession.objects.filter(merged_into__isnull=True)
+        if not (
+            user.is_superuser
+            or user.groups.filter(name__in=["Collection Managers", "Curators"]).exists()
+        ):
+            accessions = accessions.filter(is_published=True)
+        entries += _accession_map_entries(accessions, failures)
+        if is_collection_manager(user):
+            entries += _related_fieldslip_map_entries(FieldSlip.objects.all(), failures, main_only=True)
+        context["map_geometries"] = entries
+        layer_labels = [
+            ("locality", _("Localities")), ("place", _("Places")), ("accession", _("Accessions")),
+        ]
+        if is_collection_manager(user):
+            layer_labels.append(("fieldslip", _("Field Slips")))
+        context["map_layers"] = [
+            {"id": layer, "label": label, "visible": True} for layer, label in layer_labels
+        ]
+        return context
+
+
+@method_decorator(login_required, name="dispatch")
+class LocalityDetailView(DetailView):
+    object: Locality
+    model = Locality
+    template_name = 'cms/locality_detail.html'
+    context_object_name = 'locality'
+
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.request.user
+        context["geometries"] = list(self.object.geometries.order_by("-is_main", "pk"))
+        failures = context["map_projection_errors"] = []
+        context["map_geometries"] = [
+            entry for geometry in context["geometries"] if geometry.srs_epsg in MAP_EPSGS
+            if (entry := _geographic_geometry_map_entry(
+                self.object, geometry, "locality", failures, own=True,
+            )) is not None
+        ]
+        context["can_edit_geometry"] = is_collection_manager(user)
+        context["map_geometries"].extend(_related_geometry_map_entries(
+            Place.objects.filter(locality=self.object), "place", failures,
+        ))
+        if context["can_edit_geometry"]:
+            context["map_geometries"].extend(_related_fieldslip_map_entries(
+                FieldSlip.objects.filter(
+                    accession_links__accession__specimen_prefix=self.object,
+                ), failures
+            ))
+        context["map_layers"] = _geometry_map_layers(
+            context["map_geometries"], _("This Locality"),
+        )
         accessions = self.object.accession_set.all()
         can_view_restricted = user.is_authenticated and (
             user.is_superuser
@@ -5240,6 +5664,12 @@ class PlaceDetailView(DetailView):
     template_name = 'cms/place_detail.html'
     context_object_name = 'place'
 
+    def render_to_response(self, context, **response_kwargs):
+        response = super().render_to_response(context, **response_kwargs)
+        if context.get("map_geometries"):
+            response["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        return response
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         children = Place.objects.filter(
@@ -5276,6 +5706,29 @@ class PlaceDetailView(DetailView):
         context["accessions"] = accession_page
         context["include_lower_geography"] = include_lower
         context["accession_place_count"] = len(place_ids)
+        geometries = list(self.object.geometries.order_by("-is_main", "pk"))
+        context["geometries"] = geometries
+        context["can_edit_geometry"] = can_manage_places(self.request.user)
+        failures = context["map_projection_errors"] = []
+        context["map_geometries"] = [
+            entry for geometry in geometries if geometry.srs_epsg in MAP_EPSGS
+            if (entry := _geographic_geometry_map_entry(
+                self.object, geometry, "place", failures, own=True,
+            )) is not None
+        ]
+        context["map_geometries"].extend(_related_geometry_map_entries(
+            Locality.objects.filter(pk=self.object.locality_id), "locality", failures,
+        ))
+        context["map_geometries"].extend(_related_geometry_map_entries(
+            Place.objects.filter(pk__in=place_ids - {self.object.pk}), "place", failures,
+        ))
+        if context["can_edit_geometry"]:
+            context["map_geometries"].extend(_related_fieldslip_map_entries(
+                FieldSlip.objects.filter(accession_links__accession__site_id__in=place_ids), failures
+            ))
+        context["map_layers"] = _geometry_map_layers(
+            context["map_geometries"], _("This Place"),
+        )
         return context
 
 

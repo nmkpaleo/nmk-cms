@@ -72,6 +72,7 @@ class FieldSlipSedimentaryRegressionTests(TestCase):
         )
 
     def test_detail_renders_sedimentary_section_before_related_accessions(self):
+        self.client.force_login(self.manager)
         response = self.client.get(reverse("fieldslip_detail", args=[self.fieldslip.pk]))
 
         self.assertEqual(response.status_code, 200)

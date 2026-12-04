@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 import posixpath
 import re
 import zipfile
@@ -32,6 +33,7 @@ from django_select2.forms import (
     Select2Widget,
 )
 from django.template.defaultfilters import filesizeformat
+from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from .models import (
@@ -44,6 +46,7 @@ from .models import (
     Comment,
     Element,
     FieldSlip,
+    Geometry,
     Identification,
     Locality,
     Organisation,
@@ -67,6 +70,12 @@ from .models import (
 
 import json
 
+from cms.geometry_projection import (
+    ARC1960_PROJECTED_EPSGS,
+    MAP_EPSGS,
+    GeometryProjectionError,
+    possible_projected_epsgs,
+)
 from cms.manual_import import (
     ManualImportError,
     import_manual_row,
@@ -1059,6 +1068,341 @@ class FieldSlipForm(BaseW3ModelForm):
     class Meta:
         model = FieldSlip
         fields = [*_FIELD_SLIP_BASE_FIELDS, *_FIELD_SLIP_SEDIMENTARY_FIELDS]
+
+
+class GeometryJSONField(forms.JSONField):
+    def prepare_value(self, value: Any) -> str:
+        if value is None:
+            return ""
+        return super().prepare_value(value)
+
+
+GUIDED_GEOMETRY_CRS = (
+    (4326, "WGS 84", "WGS 84"),
+    (32636, "WGS 84", "WGS 84 / UTM zone 36N"),
+    (32736, "WGS 84", "WGS 84 / UTM zone 36S"),
+    (32637, "WGS 84", "WGS 84 / UTM zone 37N"),
+    (32737, "WGS 84", "WGS 84 / UTM zone 37S"),
+    (4210, "Arc 1960", "Arc 1960"),
+    (21036, "Arc 1960", "Arc 1960 / UTM zone 36S"),
+    (21037, "Arc 1960", "Arc 1960 / UTM zone 37S"),
+    (21096, "Arc 1960", "Arc 1960 / UTM zone 36N"),
+    (21097, "Arc 1960", "Arc 1960 / UTM zone 37N"),
+)
+
+
+class GeometryForm(BaseW3ModelForm):
+    geometry = GeometryJSONField(
+        required=False,
+        label=_("Advanced GeoJSON"),
+        widget=forms.Textarea(attrs={"rows": 5}),
+    )
+    entry_mode = forms.ChoiceField(
+        choices=[
+            ("coordinates", _("Latitude and longitude")),
+            ("projected", _("Easting and northing")),
+            ("geojson", _("GeoJSON")),
+        ],
+        label=_("Geometry entry"),
+    )
+    latitude = forms.DecimalField(
+        required=False,
+        label=_("Latitude (decimal degrees)"),
+    )
+    longitude = forms.DecimalField(
+        required=False,
+        label=_("Longitude (decimal degrees)"),
+    )
+    easting = forms.DecimalField(required=False, label=_("Easting (metres)"))
+    northing = forms.DecimalField(required=False, label=_("Northing (metres)"))
+    crs_mode = forms.ChoiceField(
+        required=False,
+        label=_("Coordinate system entry"),
+        choices=[
+            ("guided", _("Guided choices")),
+            ("unknown", _("Unknown")),
+            ("advanced", _("Advanced: custom values")),
+        ],
+    )
+    guided_datum = forms.ChoiceField(
+        required=False,
+        label=_("Geodetic datum"),
+        choices=[("", _("Select an option"))] + [
+            (datum, datum) for datum in dict.fromkeys(item[1] for item in GUIDED_GEOMETRY_CRS)
+        ],
+    )
+    guided_coordinate_system = forms.ChoiceField(
+        required=False,
+        label=_("Coordinate system"),
+        choices=[("", _("Select an option"))] + [
+            (item[2], item[2]) for item in GUIDED_GEOMETRY_CRS
+        ],
+    )
+    guided_epsg = forms.ChoiceField(
+        required=False,
+        label=_("SRS EPSG"),
+        choices=[("", _("Select an option"))] + [
+            (
+                str(item[0]),
+                format_lazy(
+                    "EPSG:{} — {} ({})", item[0], item[2],
+                    _("mapped") if item[0] in MAP_EPSGS else _("not mapped"),
+                ),
+            )
+            for item in GUIDED_GEOMETRY_CRS
+        ],
+    )
+    confirm_type_change = forms.BooleanField(
+        required=False,
+        label=_("I confirm replacing the existing geometry type"),
+    )
+    confirm_crs_change = forms.BooleanField(
+        required=False,
+        label=_("I confirm the coordinate system change; coordinates are not converted"),
+    )
+
+    class Meta:
+        model = Geometry
+        fields = [
+            "is_main",
+            "geometry",
+            "geometry_type",
+            "geodetic_datum",
+            "coordinate_system",
+            "srs_epsg",
+            "georeference_protocol",
+            "georeference_verification_status",
+            "georeference_sources",
+            "location_certainty",
+            "coordinate_uncertainty_in_meters",
+            "notes",
+        ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.original_srs_epsg = self.instance.srs_epsg if self.instance.pk else None
+        self.guided_crs_catalog = [
+            {"epsg": str(epsg), "datum": datum, "system": system, "mapped": epsg in MAP_EPSGS}
+            for epsg, datum, system in GUIDED_GEOMETRY_CRS
+        ]
+        self.projected_legacy_warning = False
+        self.projected_check_unavailable = False
+        if self.instance.pk and self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS:
+            previous = {"geometry": self.instance.geometry, "srs_epsg": self.instance.srs_epsg}
+            try:
+                self.projected_legacy_warning = self.instance._projected_area_check(
+                    self.instance.geometry, self.instance.srs_epsg, previous,
+                )
+            except forms.ValidationError:
+                self.projected_check_unavailable = True
+        self.fields["geometry_type"].required = True
+        for field_name in (
+            "geodetic_datum",
+            "coordinate_system",
+            "srs_epsg",
+            "georeference_protocol",
+            "georeference_verification_status",
+            "georeference_sources",
+        ):
+            self.fields[field_name].widget.attrs["list"] = f"suggestions-{field_name}"
+        if self.instance.pk:
+            values = (
+                self.instance.srs_epsg,
+                self.instance.geodetic_datum,
+                self.instance.coordinate_system,
+            )
+            matching_crs = next((crs for crs in GUIDED_GEOMETRY_CRS if crs == values), None)
+            known_epsg = next((crs for crs in GUIDED_GEOMETRY_CRS if crs[0] == values[0]), None)
+            self.crs_legacy_warning = bool(
+                known_epsg and (
+                    (values[1] and values[1] != known_epsg[1])
+                    or (values[2] and values[2] != known_epsg[2])
+                )
+            )
+            if matching_crs:
+                self.initial.update(
+                    crs_mode="guided",
+                    guided_epsg=str(matching_crs[0]),
+                    guided_datum=matching_crs[1],
+                    guided_coordinate_system=matching_crs[2],
+                )
+            elif any(values):
+                self.initial["crs_mode"] = "advanced"
+            else:
+                self.initial["crs_mode"] = "unknown"
+            value = self.instance.geometry
+            if isinstance(value, dict):
+                self.initial["geometry_type"] = (
+                    self.instance.geometry_type or value.get("type")
+                )
+                if value.get("type") == "Point":
+                    coordinates = value.get("coordinates")
+                    if isinstance(coordinates, list) and len(coordinates) >= 2:
+                        if self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS:
+                            self.initial["easting"], self.initial["northing"] = coordinates[:2]
+                        else:
+                            self.initial["longitude"], self.initial["latitude"] = coordinates[:2]
+            self.initial["entry_mode"] = (
+                "projected"
+                if isinstance(value, dict)
+                and value.get("type") == "Point"
+                and self.instance.srs_epsg in ARC1960_PROJECTED_EPSGS
+                else "coordinates"
+                if isinstance(value, dict)
+                and value.get("type") == "Point"
+                and self.instance.srs_epsg in (4326, 4210)
+                else "geojson"
+            )
+        else:
+            self.initial.setdefault("entry_mode", "coordinates")
+            self.initial["geometry_type"] = "Point"
+            self.initial["crs_mode"] = "guided"
+            self.crs_legacy_warning = False
+
+    def clean(self):
+        cleaned = super().clean()
+        geometry_type = cleaned.get("geometry_type")
+        mode = cleaned.get("entry_mode")
+        existing = self.instance.geometry if self.instance.pk else None
+        old_type = existing.get("type") if isinstance(existing, dict) else None
+        crs_mode = cleaned.get("crs_mode")
+        if crs_mode in ("guided", "unknown"):
+            for name in ("geodetic_datum", "coordinate_system", "srs_epsg"):
+                self.errors.pop(name, None)
+        if crs_mode in ("advanced", "unknown", ""):
+            for name in ("guided_datum", "guided_coordinate_system", "guided_epsg"):
+                self.errors.pop(name, None)
+        if crs_mode == "guided":
+            datum = cleaned.get("guided_datum")
+            system = cleaned.get("guided_coordinate_system")
+            epsg = cleaned.get("guided_epsg")
+            if not any(name in self.errors for name in (
+                "guided_datum", "guided_coordinate_system", "guided_epsg",
+            )):
+                matches = [
+                    item for item in GUIDED_GEOMETRY_CRS
+                    if (not datum or item[1] == datum)
+                    and (not system or item[2] == system)
+                    and (not epsg or str(item[0]) == epsg)
+                ]
+                if len(matches) == 1:
+                    cleaned["srs_epsg"], cleaned["geodetic_datum"], cleaned["coordinate_system"] = matches[0]
+                else:
+                    self.add_error(
+                        "guided_epsg",
+                        _("Choose one compatible coordinate system and EPSG code."),
+                    )
+        elif crs_mode == "unknown":
+            cleaned["srs_epsg"] = None
+            cleaned["geodetic_datum"] = ""
+            cleaned["coordinate_system"] = ""
+        if (
+            self.instance.pk
+            and old_type != geometry_type
+            and not cleaned.get("confirm_type_change")
+        ):
+            self.add_error(
+                "confirm_type_change", _("Confirm before changing the geometry type.")
+            )
+        if (
+            self.instance.pk
+            and self.original_srs_epsg != cleaned.get("srs_epsg")
+            and not cleaned.get("confirm_crs_change")
+        ):
+            self.add_error("confirm_crs_change", _("Confirm the coordinate system change."))
+
+        if mode == "coordinates":
+            if geometry_type != "Point":
+                self.add_error(
+                    "entry_mode", _("Latitude and longitude entry is only for Points.")
+                )
+            if cleaned.get("srs_epsg") not in (None, 4326, 4210):
+                self.add_error(
+                    "entry_mode", _("Latitude and longitude require EPSG:4326, EPSG:4210, or an unknown CRS.")
+                )
+            if self.instance.pk and self.original_srs_epsg not in (4326, 4210):
+                self.add_error(
+                    "entry_mode",
+                    _("Use GeoJSON to preserve coordinates with an unknown or unsupported CRS."),
+                )
+            latitude = cleaned.get("latitude")
+            longitude = cleaned.get("longitude")
+            if latitude is None and "latitude" not in self.errors:
+                self.add_error("latitude", _("Enter a latitude."))
+            if longitude is None and "longitude" not in self.errors:
+                self.add_error("longitude", _("Enter a longitude."))
+            if latitude is not None and not -90 <= latitude <= 90:
+                self.add_error("latitude", _("Latitude must be between -90 and 90."))
+            if longitude is not None and not -180 <= longitude <= 180:
+                self.add_error("longitude", _("Longitude must be between -180 and 180."))
+            if (
+                latitude is not None
+                and longitude is not None
+                and geometry_type == "Point"
+            ):
+                value: dict[str, Any] = (
+                    dict(existing)
+                    if isinstance(existing, dict) and old_type == "Point"
+                    else {"type": "Point"}
+                )
+                old_coordinates = value.get("coordinates")
+                extra = old_coordinates[2:] if isinstance(old_coordinates, list) else []
+                value["coordinates"] = [float(longitude), float(latitude), *extra]
+                cleaned["geometry"] = value
+        elif mode == "projected":
+            easting = cleaned.get("easting")
+            northing = cleaned.get("northing")
+            if geometry_type != "Point":
+                self.add_error("entry_mode", _("Easting and northing entry is only for Points."))
+            if cleaned.get("srs_epsg") not in ARC1960_PROJECTED_EPSGS:
+                message = _("Select a supported Arc 1960 UTM EPSG code.")
+                if easting is not None and northing is not None:
+                    try:
+                        candidates = possible_projected_epsgs(float(easting), float(northing))
+                    except GeometryProjectionError:
+                        logging.getLogger(__name__).exception("Could not check projected CRS candidates")
+                        message = _("Could not check possible EPSG codes. Contact an administrator.")
+                    else:
+                        if candidates:
+                            message = _(
+                                "Select a supported Arc 1960 UTM EPSG code. Possible codes "
+                                "within their approximate EPSG areas of use: %(codes)s. "
+                                "Confirm the correct zone from the source or location."
+                            ) % {"codes": ", ".join(f"EPSG:{code}" for code in candidates)}
+                        else:
+                            message = _(
+                                "None of the supported Arc 1960 UTM EPSG codes place these "
+                                "coordinates within their approximate areas of use."
+                            )
+                self.add_error("entry_mode", message)
+            if self.instance.pk and self.original_srs_epsg not in ARC1960_PROJECTED_EPSGS:
+                self.add_error(
+                    "entry_mode",
+                    _("Use GeoJSON to preserve coordinates with an unknown or unsupported CRS."),
+                )
+            if easting is None and "easting" not in self.errors:
+                self.add_error("easting", _("Enter an easting."))
+            if northing is None and "northing" not in self.errors:
+                self.add_error("northing", _("Enter a northing."))
+            if easting is not None and northing is not None and geometry_type == "Point":
+                value = (
+                    dict(existing)
+                    if isinstance(existing, dict) and old_type == "Point"
+                    else {"type": "Point"}
+                )
+                old_coordinates = value.get("coordinates")
+                extra = old_coordinates[2:] if isinstance(old_coordinates, list) else []
+                value["coordinates"] = [float(easting), float(northing), *extra]
+                cleaned["geometry"] = value
+        elif (
+            mode == "geojson"
+            and not cleaned.get("geometry")
+            and "geometry" not in self.errors
+        ):
+            self.add_error(
+                "geometry", _("Enter a GeoJSON geometry or draw one on the map.")
+            )
+        return cleaned
 
 
 class ReferenceForm(BaseW3ModelForm):

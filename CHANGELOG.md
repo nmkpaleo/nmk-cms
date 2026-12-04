@@ -2,6 +2,44 @@
 
 ## Unreleased
 
+- Add click-through links on Map features that open the Locality, Place, Accession or Field Slip in a new tab.
+
+- Move geometries to the target when merging Places or Field Slips; the target keeps its main geometry and incoming main flags are cleared.
+
+- Add a Map page in the top navigation showing selectable Localities, Places, Accessions and Field Slips, following existing visibility rules.
+
+- Validate supported Arc 1960 projected coordinates against EPSG areas, suggest possible zones, and preserve flagged legacy geometries.
+
+- Identify the Locality by name in its geometry map hover captions.
+
+- Suggest possible Arc 1960 UTM EPSG codes for entered coordinates using approximate Kenya map bounds.
+
+- Guide geometry datum, coordinate system and EPSG selection while retaining unknown and custom metadata.
+
+- Support Kenya onshore Arc 1960 Point entry and display on geometry maps while preserving original coordinates.
+
+- Show permitted Field Slip geometries by default on Accession maps.
+
+- Allow related Locality, Place and Field Slip geometry layers to be selected on detail maps.
+
+- Show mappable geometries on the Locality detail page.
+
+- Show a geography map on accession pages and add Locality Geometry management.
+
+- Support degrees, minutes, seconds, and hemisphere entry for Point geometries, with responsive side-by-side controls and conversion to decimal degrees.
+
+- Add Place geometry editing and maps, including linked Field Slip finds for Collection Managers.
+
+- Label Field Slip geometries on map hover, start empty drawing maps closer to Kenya, and leave new GeoJSON fields empty.
+
+- Default Field Slip maps to OpenTopoMap, with OpenStreetMap available in a layer selector.
+
+- Show a metric scale on Field Slip geometry maps.
+
+- Send an origin-only referrer from Field Slip map pages as required by the OpenStreetMap tile service.
+
+- Add historically tracked Geometry records for Locality, Place, and Field Slip GeoJSON locations, with coordinate metadata, validation, and admin management. Field Slip details now require Curator or Collection Manager access and include a compact Geometry list, entry pages, and an EPSG:4326 map for Collection Managers; verbatim coordinates are preserved.
+
 - Show available DOIs as links in the References list and as the last field in Reference metadata, opening the DOI resolver in a new tab. Filter and sort the References list by DOI.
 
 - Add PDF uploads to Reference details and the References admin, with Collection Manager access, PDF validation, and files stored in per-reference folders.
