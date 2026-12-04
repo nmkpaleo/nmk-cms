@@ -1,4 +1,7 @@
 (() => {
+    const LINK_SEGMENTS = {
+        locality: "localities", place: "places", accession: "accessions", fieldslip: "fieldslips",
+    };
     const element = document.getElementById("place-geometry-map") ||
         document.getElementById("fieldslip-geometry-map") ||
         document.getElementById("accession-geometry-map") ||
@@ -50,18 +53,14 @@
             const list = document.createElement("ul");
             list.className = "nmk-map-links";
             item.links.forEach((link) => {
-                let target;
-                try {
-                    target = new URL(link.url, window.location.origin);
-                } catch (_error) {
-                    return;
-                }
-                if (target.origin !== window.location.origin || !["http:", "https:"].includes(target.protocol)) {
+                const segment = LINK_SEGMENTS[link.kind];
+                const id = Number(link.id);
+                if (!segment || !Number.isInteger(id) || id < 1) {
                     return;
                 }
                 const entry = document.createElement("li");
                 const anchor = document.createElement("a");
-                anchor.setAttribute("href", target.pathname + target.search);
+                anchor.setAttribute("href", `/${segment}/${id}/`);
                 anchor.target = "_blank";
                 anchor.rel = "noopener";
                 anchor.textContent = `${link.label} (opens in a new tab)`;

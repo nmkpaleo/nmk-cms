@@ -612,7 +612,16 @@ class PlaceGeometryTests(TestCase):
                 self.assertContains(response, present)
                 for entry in entries:
                     self.assertTrue(entry["links"])
-                    self.assertTrue(all(link["url"].startswith("/") for link in entry["links"]))
+                    self.assertTrue(all(link["id"] and link["kind"] == entry["kind"] for link in entry["links"]))
+                    segments = {
+                        "locality": "localities", "place": "places",
+                        "accession": "accessions", "fieldslip": "fieldslips",
+                    }
+                    for link in entry["links"]:
+                        self.assertEqual(
+                            reverse(f"{link['kind']}_detail", args=[link["id"]]),
+                            f"/{segments[link['kind']]}/{link['id']}/",
+                        )
                 if absent:
                     self.assertNotContains(response, absent)
                     self.assertNotContains(response, "37.987654")

@@ -2405,12 +2405,12 @@ def _related_geometry_map_entries(
         entry
         for owner in owners for geometry in owner.geometries.all()
         if (entry := _geographic_geometry_map_entry(owner, geometry, kind, failures)) is not None
-        and (not main_only or _add_map_link(entry, str(owner), reverse(f"{kind}_detail", args=[owner.pk])))
+        and (not main_only or _add_map_link(entry, str(owner), kind, owner.pk))
     ]
 
 
-def _add_map_link(entry: dict[str, Any], label: str, url: str) -> bool:
-    entry["links"] = [{"label": label, "url": url}]
+def _add_map_link(entry: dict[str, Any], label: str, kind: str, pk: int) -> bool:
+    entry["links"] = [{"label": label, "kind": kind, "id": pk}]
     return True
 
 
@@ -2431,7 +2431,7 @@ def _related_fieldslip_map_entries(
         entry
         for slip in slips for geometry in slip.geometries.all()
         if (entry := _fieldslip_geometry_map_entry(slip, geometry, failures)) is not None
-        and (not main_only or _add_map_link(entry, str(slip), slip.get_absolute_url()))
+        and (not main_only or _add_map_link(entry, str(slip), "fieldslip", slip.pk))
     ]
 
 
@@ -2468,7 +2468,7 @@ def _accession_map_entries(accessions: models.QuerySet, failures: list[int]) -> 
         entry.update(
             kind="accession", layer="accession",
             links=[
-                {"label": label, "url": accession.get_absolute_url()}
+                {"label": label, "kind": "accession", "id": accession.pk}
                 for label, accession in zip(labels[:10], members)
             ],
             caption=_("Accessions (%(count)s) at %(owner)s | %(labels)s") % {
