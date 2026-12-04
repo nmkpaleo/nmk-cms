@@ -104,6 +104,19 @@ def test_accession_preview_panel_structure():
     assert "fa-solid fa-photo-film" in content
 
 
+def test_accession_filter_taxonomy_fields_follow_requested_order():
+    content = load_template("accession_list.html")
+    fields = (
+        "{{ filter.form.tribe }}",
+        "{{ filter.form.genus }}",
+        "{{ filter.form.species }}",
+        "{{ filter.form.element }}",
+    )
+
+    positions = [content.index(field) for field in fields]
+    assert positions == sorted(positions)
+
+
 def test_accession_detail_sections_follow_collection_workflow_order():
     content = Path(
         settings.BASE_DIR, "cms", "templates", "cms", "partials", "accession_preview_panel.html"
@@ -153,6 +166,10 @@ def test_reference_list_header_links_use_contrast_class():
     content = load_template("reference_list.html")
     assert "reference-list-page" in content
     assert "sort='first_author'" in content
+    assert content.index("sort='accessions'") < content.index("sort='doi'")
+    assert content.index("{{ reference.accession_count }}") < content.index(
+        "{{ reference.doi }}"
+    )
 
     stylesheet = Path(settings.BASE_DIR, "cms", "static", "css", "style.css").read_text(
         encoding="utf-8"
@@ -166,6 +183,7 @@ def test_reference_detail_sections_are_ordered_tables():
     headings = (
         'id="reference-metadata-heading"',
         'id="reference-publication-heading"',
+        'id="reference-documents-heading"',
         'id="reference-accessions-heading"',
     )
     positions = [content.index(heading) for heading in headings]
@@ -185,6 +203,11 @@ def test_fieldslip_detail_sections_use_ordered_tables():
     assert positions[-1] < content.index('section_id="fieldslip-related-accessions"')
     assert content.count("fieldslip-data-table") == 2
     assert 'section_class="fieldslip-detail-section"' in content
+    location_index = content.index('id="fieldslip-location-heading"')
+    geometry_index = content.index('id="fieldslip-geometry-accordion"')
+    aerial_index = content.index('id="fieldslip-media-heading"')
+    assert location_index < geometry_index < aerial_index
+    assert "{% if geometries or map_projection_errors %}open{% endif %}" in content
 
 
 def test_drawer_detail_sections_use_ordered_tables():

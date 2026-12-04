@@ -55,6 +55,7 @@ from .models import (
     AccessionReference,
     Locality,
     Place,
+    Geometry,
     Collection,
     Accession,
     AccessionRow,
@@ -62,6 +63,7 @@ from .models import (
     Comment,
     FieldSlip,
     Reference,
+    ReferenceDocument,
     Storage,
     User,
     Preparation,
@@ -553,6 +555,44 @@ class HistoricalImportExportAdmin(_BaseModelAuditAdminMixin, SimpleHistoryAdmin,
 class HistoricalAdmin(_BaseModelAuditAdminMixin, SimpleHistoryAdmin, admin.ModelAdmin):
     """Base admin class for models using simple history."""
     pass
+
+
+class GeometryAdmin(HistoricalAdmin):
+    def change_view(self, request, object_id, form_url="", extra_context=None):
+        response = super().change_view(request, object_id, form_url, extra_context)
+        if request.method == "GET" and response.status_code == 200:
+            obj = self.get_object(request, object_id)
+            if obj:
+                try:
+                    legacy = obj._projected_area_check(
+                        obj.geometry, obj.srs_epsg,
+                        {"geometry": obj.geometry, "srs_epsg": obj.srs_epsg},
+                    )
+                except ValidationError:
+                    self.message_user(
+                        request, _("The saved geometry's EPSG area could not be checked. Contact an administrator."),
+                        level=messages.WARNING,
+                    )
+                else:
+                    if legacy:
+                        self.message_user(
+                            request,
+                            _("The saved coordinates are outside the EPSG area. Saving them unchanged adds a review warning to Notes."),
+                            level=messages.WARNING,
+                        )
+        return response
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        warning = obj.map_coverage_warning()
+        if warning:
+            self.message_user(request, warning, level="warning")
+
+    def delete_queryset(self, request, queryset):
+        for geometry in queryset.select_related("content_type").order_by("pk"):
+            current = type(geometry).objects.select_related("content_type").filter(pk=geometry.pk).first()
+            if current is not None:
+                current.delete()
 
 
 @admin.register(Organisation)
@@ -1262,7 +1302,7 @@ class TaxonLinkStatusListFilter(admin.SimpleListFilter):
 
 
 class IdentificationAdmin(HistoricalImportExportAdmin):
-    resource_class = IdentificationResource
+    resource_classes = (IdentificationUpdateResource, IdentificationCreateResource)
     list_display = (
         "accession_row",
         "identification_qualifier",
@@ -1271,6 +1311,10 @@ class IdentificationAdmin(HistoricalImportExportAdmin):
         "identified_by",
         "date_identified",
     )
+
+    def get_export_resource_classes(self, request):
+        return [IdentificationUpdateResource]
+
     search_fields = (
         "accession_row__accession__specimen_no",
         "verbatim_identification",
@@ -1719,11 +1763,19 @@ class PersonAdmin(HistoricalImportExportAdmin):
     search_fields = ('first_name', 'last_name', 'orcid')
 
 # Reference Model
+class ReferenceDocumentInline(admin.TabularInline):
+    model = ReferenceDocument
+    fields = ("file", "original_filename")
+    readonly_fields = ("original_filename",)
+    extra = 0
+
+
 class ReferenceAdmin(MergeAdminActionMixin, MergeAdminMixin, HistoricalImportExportAdmin):
     resource_class = ReferenceResource
     list_display = ('citation', 'doi')
     search_fields = ('citation', 'doi')
     change_list_template = "admin/cms/reference/change_list.html"
+    inlines = [ReferenceDocumentInline]
 
     def get_urls(self):
         urls = super().get_urls()
@@ -1990,6 +2042,7 @@ class TaxonAdmin(HistoricalImportExportAdmin):
     def formatted_subspecies(self, obj):
         return obj.infraspecific_epithet if obj.infraspecific_epithet else "-"
     formatted_subspecies.short_description = 'Subspecies'
+    formatted_subspecies.admin_order_field = "infraspecific_epithet"
 
     def changelist_view(self, request, extra_context=None):
         extra_context = extra_context or {}
@@ -2154,6 +2207,7 @@ admin.site.register(GrainSize, GrainSizeAdmin)
 admin.site.register(Identification, IdentificationAdmin)
 admin.site.register(Locality, LocalityAdmin)
 admin.site.register(Place, PlaceAdmin)
+admin.site.register(Geometry, GeometryAdmin)
 admin.site.register(NatureOfSpecimen, NatureOfSpecimenAdmin)
 admin.site.register(Person, PersonAdmin)
 admin.site.register(Reference, ReferenceAdmin)

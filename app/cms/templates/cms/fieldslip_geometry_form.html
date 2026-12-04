@@ -1,0 +1,152 @@
+{% extends "base_generic.html" %}
+{% load i18n static %}
+
+{% block title %}{% if locality %}{% trans "Edit Locality Geometry" %}{% elif place %}{% trans "Edit Place Geometry" %}{% else %}{% trans "Edit Field Slip Geometry" %}{% endif %}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="anonymous">
+<link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.css" integrity="sha256-oN+OD2MB+fcddyssYZE7uQlK4HNf0iI8zRrs2HHqJQw=" crossorigin="anonymous">
+{% endblock %}
+{% block content %}
+<main class="w3-container w3-margin-top w3-margin-bottom">
+  <h1>{% if form.instance.pk %}{% trans "Edit Geometry" %}{% else %}{% trans "Add Geometry" %}{% endif %}</h1>
+  <p>{% if locality %}{% blocktrans with name=locality.name %}Locality {{ name }}{% endblocktrans %}{% elif place %}{% blocktrans with name=place.name %}Place {{ name }}{% endblocktrans %}{% else %}{% blocktrans with number=fieldslip.field_number %}Field Slip {{ number }}{% endblocktrans %}{% endif %}</p>
+  <form method="post" class="w3-container w3-card-4 w3-white w3-round-large w3-padding-large">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% include "includes/base_form_field.html" with field=form.is_main %}
+    {% include "includes/base_form_field.html" with field=form.geometry_type %}
+    {% include "includes/base_form_field.html" with field=form.entry_mode %}
+    <p>{% trans "For a Point, enter latitude and longitude in degrees, or easting and northing for a supported Arc 1960 UTM system. Choose the correct EPSG code below. For other types, use GeoJSON or draw on the map." %}</p>
+    <div id="geometry-coordinate-format" hidden>
+      <label for="geometry-coordinate-format-select">{% trans "Coordinate format" %}</label>
+      <select id="geometry-coordinate-format-select" class="w3-select w3-border">
+        <option value="decimal">{% trans "Decimal degrees" %}</option>
+        <option value="dms">{% trans "Degrees, minutes and seconds" %}</option>
+      </select>
+      <p id="geometry-dms-status" role="status"></p>
+    </div>
+    <div id="geometry-dms-fields" hidden>
+      <fieldset>
+        <legend>{% trans "Latitude in degrees, minutes and seconds" %}</legend>
+        <div class="w3-row-padding">
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-degrees">{% trans "Degrees" %}</label>
+            <input id="geometry-latitude-degrees" class="w3-input w3-border" type="number" min="0" max="90" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-minutes">{% trans "Minutes" %}</label>
+            <input id="geometry-latitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-latitude-seconds">{% trans "Seconds" %}</label>
+            <input id="geometry-latitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
+          </div>
+          <div class="w3-col s12 m3">
+            <label for="geometry-latitude-direction">{% trans "Hemisphere" %}</label>
+            <select id="geometry-latitude-direction" class="w3-select w3-border" required disabled>
+              <option value="">{% trans "Select hemisphere" %}</option>
+              <option value="N">{% trans "North" %}</option>
+              <option value="S">{% trans "South" %}</option>
+            </select>
+          </div>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>{% trans "Longitude in degrees, minutes and seconds" %}</legend>
+        <div class="w3-row-padding">
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-degrees">{% trans "Degrees" %}</label>
+            <input id="geometry-longitude-degrees" class="w3-input w3-border" type="number" min="0" max="180" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-minutes">{% trans "Minutes" %}</label>
+            <input id="geometry-longitude-minutes" class="w3-input w3-border" type="number" min="0" max="59" step="1" required disabled>
+          </div>
+          <div class="w3-col s4 m3">
+            <label for="geometry-longitude-seconds">{% trans "Seconds" %}</label>
+            <input id="geometry-longitude-seconds" class="w3-input w3-border" type="number" min="0" step="any" required disabled>
+          </div>
+          <div class="w3-col s12 m3">
+            <label for="geometry-longitude-direction">{% trans "Hemisphere" %}</label>
+            <select id="geometry-longitude-direction" class="w3-select w3-border" required disabled>
+              <option value="">{% trans "Select hemisphere" %}</option>
+              <option value="E">{% trans "East" %}</option>
+              <option value="W">{% trans "West" %}</option>
+            </select>
+          </div>
+        </div>
+      </fieldset>
+    </div>
+    {% include "includes/base_form_field.html" with field=form.latitude %}
+    {% include "includes/base_form_field.html" with field=form.longitude %}
+    {% include "includes/base_form_field.html" with field=form.easting %}
+    {% include "includes/base_form_field.html" with field=form.northing %}
+    {% include "includes/base_form_field.html" with field=form.geometry %}
+    <section aria-labelledby="geometry-map-heading">
+      <h2 id="geometry-map-heading" class="w3-large">{% trans "Draw on a map" %}</h2>
+      <p>{% trans "Map drawing requires EPSG 4326. Loading the map contacts OpenTopoMap; switching layers contacts OpenStreetMap. Existing non-WGS 84 or unknown coordinates cannot be converted by this map." %}</p>
+      <button id="geometry-load-map" type="button" class="w3-button w3-light-grey w3-border w3-round">{% trans "Load drawing map" %}</button>
+      <p id="geometry-map-message" role="status"></p>
+      <div id="geometry-edit-map" class="nmk-geometry-map" hidden aria-label="{% trans 'Geometry drawing map' %}" data-existing="{% if form.instance.pk %}yes{% else %}no{% endif %}" data-original-epsg="{{ form.original_srs_epsg|default_if_none:'' }}"></div>
+      <p><button id="geometry-apply-map" type="button" class="w3-button w3-blue w3-round" hidden>{% trans "Use drawn geometry" %}</button></p>
+      <noscript><p>{% trans "Map drawing needs JavaScript. You can enter GeoJSON instead." %}</p></noscript>
+    </section>
+    <section aria-labelledby="geometry-crs-heading">
+      <h2 id="geometry-crs-heading" class="w3-large">{% trans "Coordinate reference system" %}</h2>
+      <p>{% trans "Choose a known system, Unknown, or Advanced for custom values. Changing the system does not convert coordinates." %}</p>
+      {% if form.crs_legacy_warning %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved datum or coordinate system may not match the recorded EPSG. Existing values will be preserved unless you change them." %}</p>
+      {% endif %}
+      {% if form.projected_legacy_warning %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved coordinates are outside the approximate area of use of the recorded EPSG. You may save them unchanged; a review warning will be added to Notes. Correct the coordinates or EPSG before changing them." %}</p>
+      {% elif form.projected_check_unavailable %}
+        <p role="status" class="w3-pale-yellow w3-padding">{% trans "The saved geometry's EPSG area could not be checked. Contact an administrator." %}</p>
+      {% endif %}
+      <p>{% trans "Unknown and unsupported coordinate systems cannot be checked against an EPSG area. Verify their coordinates and zone from the source." %}</p>
+      {% include "includes/base_form_field.html" with field=form.crs_mode %}
+      <div id="geometry-guided-crs">
+        <p>{% trans "Choose a datum, system or EPSG code. Without JavaScript, choose matching values or select the system or EPSG alone." %}</p>
+        {% include "includes/base_form_field.html" with field=form.guided_datum %}
+        {% include "includes/base_form_field.html" with field=form.guided_coordinate_system %}
+        {% include "includes/base_form_field.html" with field=form.guided_epsg %}
+      </div>
+      <div id="geometry-advanced-crs">
+        <p>{% trans "Enter custom metadata as recorded. Advanced values are not checked for consistency. Unknown and unsupported EPSG codes are not shown on maps." %}</p>
+        {% include "includes/base_form_field.html" with field=form.geodetic_datum %}
+        {% include "includes/base_form_field.html" with field=form.coordinate_system %}
+        {% include "includes/base_form_field.html" with field=form.srs_epsg %}
+      </div>
+      {{ form.guided_crs_catalog|json_script:"geometry-crs-catalog" }}
+    </section>
+    {% include "includes/base_form_field.html" with field=form.georeference_protocol %}
+    {% include "includes/base_form_field.html" with field=form.georeference_verification_status %}
+    {% include "includes/base_form_field.html" with field=form.georeference_sources %}
+    {% include "includes/base_form_field.html" with field=form.location_certainty %}
+    {% include "includes/base_form_field.html" with field=form.coordinate_uncertainty_in_meters %}
+    {% include "includes/base_form_field.html" with field=form.notes %}
+    {% if form.instance.pk %}
+      {% include "includes/base_form_field.html" with field=form.confirm_type_change %}
+      {% include "includes/base_form_field.html" with field=form.confirm_crs_change %}
+    {% endif %}
+    <datalist id="suggestions-geodetic_datum"><option value="WGS 84"><option value="Arc 1960"></datalist>
+    <datalist id="suggestions-coordinate_system"><option value="WGS 84"><option value="Arc 1960"><option value="Arc 1960 / UTM zone 36N"><option value="Arc 1960 / UTM zone 36S"><option value="Arc 1960 / UTM zone 37N"><option value="Arc 1960 / UTM zone 37S"><option value="WGS 84 / UTM zone 36N"><option value="WGS 84 / UTM zone 36S"><option value="WGS 84 / UTM zone 37N"><option value="WGS 84 / UTM zone 37S"></datalist>
+    <datalist id="suggestions-srs_epsg"><option value="4326"><option value="4210"><option value="21036"><option value="21037"><option value="21096"><option value="21097"><option value="32636"><option value="32736"><option value="32637"><option value="32737"></datalist>
+    <datalist id="suggestions-georeference_protocol"><option value="GPS"><option value="Digitised from map"><option value="Digitised from satellite imagery"><option value="Field notes"></datalist>
+    <datalist id="suggestions-georeference_verification_status"><option value="Not verified"><option value="Verified"><option value="Needs review"></datalist>
+    <datalist id="suggestions-georeference_sources"><option value="GPS"><option value="Field notes"><option value="Topographic map"><option value="Satellite imagery"></datalist>
+    <p>
+      <button type="submit" class="w3-button w3-blue w3-round">{% trans "Save Geometry" %}</button>
+      {% if locality %}<a href="{% url 'locality_detail' locality.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% elif place %}<a href="{% url 'place_detail' place.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% else %}<a href="{% url 'fieldslip_detail' fieldslip.pk %}" class="w3-button w3-white w3-border w3-round">{% trans "Cancel" %}</a>{% endif %}
+    </p>
+  </form>
+</main>
+{% endblock %}
+{% block extra_scripts %}
+{{ block.super }}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.6/dist/leaflet-geoman.js" integrity="sha256-BKFYfNxyPmwumjIcpV+0X4GcuLckfDiWiqMh5yTMBag=" crossorigin="anonymous"></script>
+<script src="{% static 'js/fieldslip_geometry_basemap.js' %}"></script>
+<script src="{% static 'js/geometry_dms.js' %}"></script>
+<script src="{% static 'js/geometry_crs.js' %}"></script>
+<script src="{% static 'js/fieldslip_geometry_editor.js' %}"></script>
+{% endblock %}

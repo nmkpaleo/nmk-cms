@@ -1,15 +1,24 @@
 from decimal import Decimal, InvalidOperation
 import json
+import logging
+import math
 import re
 import warnings
 
 from crum import get_current_user
-from django.db import models, transaction
+from django.contrib.contenttypes.fields import GenericForeignKey, GenericRelation
+from django.contrib.contenttypes.models import ContentType
+from django.db import models, router, transaction
 from django.db.models.functions import TruncDate
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.files import File
+from django.core.validators import (
+    FileExtensionValidator,
+    MaxValueValidator,
+    MinValueValidator,
+)
 from django.urls import reverse
 from django.utils import timezone
 from django_userforeignkey.models.fields import UserForeignKey
@@ -21,7 +30,7 @@ from django.core.exceptions import ValidationError
 import string # For generating specimen number
 from typing import Any, Dict, Optional
 import uuid
-from django.utils.translation import gettext_lazy as _
+from django.utils.translation import gettext, gettext_lazy as _
 User = get_user_model()
 
 
@@ -30,6 +39,21 @@ MANUAL_QC_SOURCE = "manual_qc"
 from .merge import MergeMixin, MergeStrategy
 from .notifications import notify_media_qc_transition
 from .taxon_identity import normalize_taxon_label, taxon_identity
+from .geometry_projection import (
+    ARC1960_PROJECTED_EPSGS,
+    MAP_EPSGS,
+    GeometryPositionError,
+    GeometryProjectionError,
+    geometry_for_map,
+    position_in_projected_area,
+    possible_projected_epsgs,
+    projected_area_bounds,
+)
+
+LEGACY_PROJECTED_WARNING = (
+    "[Geometry CRS review] On saving, the existing coordinates were outside "
+    "the approximate area of use of the recorded EPSG. Verify the source and zone."
+)
 
 
 def _merge_accession_rows(*, relation_name, field, source, target, dry_run, options):
@@ -491,6 +515,7 @@ class Locality(BaseModel):
         help_text=_("Selected geological time abbreviations for this locality."),
         verbose_name=_("Geological time"),
     )
+    geometries = GenericRelation("Geometry", related_query_name="locality")
     history = HistoricalRecords()
 
     class Meta:
@@ -610,6 +635,7 @@ class Place(MergeMixin, BaseModel):
         editable=False,
         help_text="Auto-generated hierarchy string for this place.",
     )
+    geometries = GenericRelation("Geometry", related_query_name="place")
     history = HistoricalRecords()
 
     class Meta:
@@ -646,6 +672,383 @@ class Place(MergeMixin, BaseModel):
         else:
             self.part_of_hierarchy = self.name
         super().save(*args, **kwargs)
+
+
+class GeometryType(models.TextChoices):
+    POINT = "Point", _("Point")
+    MULTI_POINT = "MultiPoint", _("MultiPoint")
+    LINE_STRING = "LineString", _("LineString")
+    MULTI_LINE_STRING = "MultiLineString", _("MultiLineString")
+    POLYGON = "Polygon", _("Polygon")
+    MULTI_POLYGON = "MultiPolygon", _("MultiPolygon")
+
+
+class LocationCertainty(models.TextChoices):
+    HIGH = "High", _("High")
+    MEDIUM = "Medium", _("Medium")
+    LOW = "Low", _("Low")
+
+
+def _is_geojson_position(position: Any) -> bool:
+    if not isinstance(position, list) or len(position) < 2:
+        return False
+    for value in position:
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            return False
+        try:
+            if not math.isfinite(float(value)):
+                return False
+        except (OverflowError, TypeError, ValueError):
+            return False
+    return True
+
+
+def _is_geojson_line(line: Any, *, is_ring: bool = False) -> bool:
+    if not isinstance(line, list) or len(line) < (4 if is_ring else 2):
+        return False
+    if not all(_is_geojson_position(position) for position in line):
+        return False
+    return not is_ring or line[0] == line[-1]
+
+
+def _geojson_positions(geometry_type: str, coordinates: Any) -> list[list[Any]] | None:
+    if geometry_type == GeometryType.POINT:
+        return [coordinates] if _is_geojson_position(coordinates) else None
+    if geometry_type == GeometryType.MULTI_POINT:
+        if isinstance(coordinates, list) and coordinates and all(
+            _is_geojson_position(position) for position in coordinates
+        ):
+            return coordinates
+        return None
+    if geometry_type == GeometryType.LINE_STRING:
+        return coordinates if _is_geojson_line(coordinates) else None
+    if geometry_type == GeometryType.MULTI_LINE_STRING:
+        if isinstance(coordinates, list) and coordinates and all(
+            _is_geojson_line(line) for line in coordinates
+        ):
+            return [position for line in coordinates for position in line]
+        return None
+    if geometry_type == GeometryType.POLYGON:
+        if isinstance(coordinates, list) and coordinates and all(
+            _is_geojson_line(ring, is_ring=True) for ring in coordinates
+        ):
+            return [position for ring in coordinates for position in ring]
+        return None
+    if geometry_type == GeometryType.MULTI_POLYGON:
+        if isinstance(coordinates, list) and coordinates and all(
+            isinstance(polygon, list)
+            and polygon
+            and all(_is_geojson_line(ring, is_ring=True) for ring in polygon)
+            for polygon in coordinates
+        ):
+            return [
+                position
+                for polygon in coordinates
+                for ring in polygon
+                for position in ring
+            ]
+    return None
+
+
+class Geometry(MergeMixin, BaseModel):
+    content_type = models.ForeignKey(ContentType, on_delete=models.CASCADE)
+    object_id = models.PositiveBigIntegerField()
+    target = GenericForeignKey("content_type", "object_id")
+
+    is_main = models.BooleanField(default=False)
+    geometry = models.JSONField()
+    geometry_type = models.CharField(
+        max_length=20,
+        choices=GeometryType.choices,
+        null=True,
+        blank=True,
+    )
+    geodetic_datum = models.CharField(max_length=100, null=True, blank=True)
+    coordinate_system = models.CharField(max_length=255, null=True, blank=True)
+    srs_epsg = models.PositiveIntegerField(null=True, blank=True)
+    georeference_protocol = models.CharField(max_length=255, null=True, blank=True)
+    georeference_verification_status = models.CharField(
+        max_length=100,
+        null=True,
+        blank=True,
+    )
+    georeference_sources = models.CharField(max_length=255, null=True, blank=True)
+    location_certainty = models.CharField(
+        max_length=10,
+        choices=LocationCertainty.choices,
+        null=True,
+        blank=True,
+    )
+    coordinate_uncertainty_in_meters = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(0)],
+    )
+    notes = models.TextField(null=True, blank=True)
+    history = HistoricalRecords()
+
+    class Meta:
+        verbose_name = "Geometry"
+        verbose_name_plural = "Geometries"
+        indexes = [
+            models.Index(
+                fields=["content_type", "object_id", "is_main"],
+                name="geometry_owner_main_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Geometry for {self.content_type} #{self.object_id}"
+
+    def map_coverage_warning(self) -> str | None:
+        if self.srs_epsg in ARC1960_PROJECTED_EPSGS:
+            try:
+                geometry_for_map(self.geometry, self.srs_epsg)
+            except GeometryPositionError:
+                return gettext("This geometry cannot be displayed within the approximate Kenya map area.")
+            except GeometryProjectionError:
+                logging.getLogger(__name__).exception("Could not check geometry map coverage")
+                return gettext("Could not check map coverage. Contact an administrator.")
+        elif self.srs_epsg not in MAP_EPSGS:
+            return gettext("The coordinate system cannot be checked or displayed on the map. Verify it from the source.")
+        return None
+
+    def _projected_area_check(self, geometry: Any, epsg: int | None, previous: dict | None) -> bool:
+        epsg = self._meta.get_field("srs_epsg").to_python(epsg)
+        if epsg not in ARC1960_PROJECTED_EPSGS:
+            return False
+        if not isinstance(geometry, dict) or not isinstance(geometry.get("type"), str):
+            raise ValidationError({"geometry": _("Enter a valid geometry.")})
+        positions = _geojson_positions(geometry.get("type"), geometry.get("coordinates"))
+        if positions is None:
+            raise ValidationError({"geometry": _("Enter valid geometry coordinates.")})
+        try:
+            invalid = []
+            for position in positions:
+                if not position_in_projected_area(float(position[0]), float(position[1]), epsg):
+                    invalid.append(position)
+            if not invalid:
+                return False
+            previous_geometry = previous.get("geometry") if previous else None
+            unchanged = (
+                previous is not None
+                and previous["srs_epsg"] == epsg
+                and isinstance(previous_geometry, dict)
+                and previous_geometry.get("type") == geometry.get("type")
+                and previous_geometry.get("coordinates") == geometry.get("coordinates")
+            )
+            if unchanged:
+                return True
+            common = set(ARC1960_PROJECTED_EPSGS)
+            for position in positions:
+                common.intersection_update(possible_projected_epsgs(float(position[0]), float(position[1])))
+            west, south, east, north = projected_area_bounds(epsg)
+            message = _(
+                "Coordinates fall outside the approximate EPSG:%(epsg)s area of use. "
+                "Approximate projected bounds: easting %(west).0f to %(east).0f m; "
+                "northing %(south).0f to %(north).0f m."
+            ) % {"epsg": epsg, "west": west, "east": east, "south": south, "north": north}
+            if common:
+                message += " " + _("Possible codes for all positions: %(codes)s. Confirm the zone from the source.") % {
+                    "codes": ", ".join(f"EPSG:{code}" for code in sorted(common)),
+                }
+            else:
+                message += " " + _("No supported Arc 1960 UTM code fits all positions.")
+            raise ValidationError({"geometry": message})
+        except GeometryProjectionError as exc:
+            logging.getLogger(__name__).exception("Could not check projected geometry area")
+            raise ValidationError({
+                "geometry": _("Could not verify the EPSG area. Contact an administrator.")
+            }) from exc
+
+    def clean(self) -> None:
+        super().clean()
+        errors: dict[str, str] = {}
+
+        target_model = self.content_type.model_class() if self.content_type_id else None
+        allowed_target_models = (Locality, Place, FieldSlip)
+        if target_model not in allowed_target_models:
+            errors["content_type"] = (
+                "Geometry must be attached to a Locality, Place, or Field Slip."
+            )
+        elif self.object_id and not target_model._default_manager.filter(
+            pk=self.object_id
+        ).exists():
+            errors["object_id"] = "The selected geometry owner does not exist."
+
+        raw_geometry = self.geometry
+        geojson_type = None
+        positions = None
+        if not isinstance(raw_geometry, dict):
+            errors["geometry"] = "Geometry must be a GeoJSON geometry object."
+        else:
+            geojson_type = raw_geometry.get("type")
+            if geojson_type not in GeometryType.values:
+                errors["geometry"] = "Unsupported GeoJSON geometry type."
+            else:
+                positions = _geojson_positions(
+                    geojson_type,
+                    raw_geometry.get("coordinates"),
+                )
+                if positions is None:
+                    errors["geometry"] = "Invalid GeoJSON coordinates."
+                elif self.srs_epsg in (None, 4326, 4210) and any(
+                    not (-180 <= position[0] <= 180)
+                    or not (-90 <= position[1] <= 90)
+                    for position in positions
+                ):
+                    errors["geometry"] = (
+                        "Longitude and latitude must be within valid ranges "
+                        "for EPSG:4326, EPSG:4210, or an unknown coordinate system."
+                    )
+                elif self.srs_epsg in ARC1960_PROJECTED_EPSGS:
+                    previous = (
+                        Geometry.objects.filter(pk=self.pk).values("geometry", "srs_epsg").first()
+                        if self.pk else None
+                    )
+                    try:
+                        self._projected_area_check(raw_geometry, self.srs_epsg, previous)
+                    except ValidationError as exc:
+                        errors["__all__"] = exc.message_dict["geometry"][0]
+
+        if self.geometry_type not in (None, ""):
+            if self.geometry_type not in GeometryType.values:
+                errors["geometry_type"] = "Select a valid geometry type."
+            elif geojson_type and self.geometry_type != geojson_type:
+                errors["geometry_type"] = (
+                    "Geometry type must match the GeoJSON geometry type."
+                )
+
+        if self.location_certainty not in (None, "") and (
+            self.location_certainty not in LocationCertainty.values
+        ):
+            errors["location_certainty"] = "Select a valid location certainty."
+
+        if self.srs_epsg is not None and (
+            isinstance(self.srs_epsg, bool)
+            or not isinstance(self.srs_epsg, int)
+            or self.srs_epsg <= 0
+        ):
+            errors["srs_epsg"] = "EPSG code must be a positive integer."
+
+        if self.coordinate_uncertainty_in_meters is not None:
+            try:
+                uncertainty = Decimal(str(self.coordinate_uncertainty_in_meters))
+            except (InvalidOperation, TypeError, ValueError):
+                uncertainty = None
+            if uncertainty is None or not uncertainty.is_finite() or uncertainty < 0:
+                errors["coordinate_uncertainty_in_meters"] = (
+                    "Coordinate uncertainty must be a nonnegative number of meters."
+                )
+
+        if target_model in allowed_target_models and self.object_id:
+            main_geometries = Geometry.objects.filter(
+                content_type_id=self.content_type_id,
+                object_id=self.object_id,
+                is_main=True,
+            )
+            if self.pk:
+                main_geometries = main_geometries.exclude(pk=self.pk)
+            if not self.is_main and main_geometries.count() != 1:
+                errors["is_main"] = (
+                    "Each geometry owner must have exactly one main geometry."
+                )
+
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            target_model = (
+                self.content_type.model_class() if self.content_type_id else None
+            )
+            if target_model in (Locality, Place, FieldSlip) and self.object_id:
+                target_model._default_manager.select_for_update().filter(
+                    pk=self.object_id
+                ).exists()
+
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                update_fields = set(update_fields)
+                kwargs["update_fields"] = update_fields
+                if not update_fields:
+                    return super().save(*args, **kwargs)
+            previous = (
+                Geometry.objects.select_for_update().filter(pk=self.pk).values(
+                    "geometry", "srs_epsg", "notes",
+                ).first()
+                if self.pk else None
+            )
+            effective_geometry = self.geometry
+            effective_epsg = self.srs_epsg
+            if previous is not None and update_fields is not None:
+                if "geometry" not in update_fields:
+                    effective_geometry = previous["geometry"]
+                if "srs_epsg" not in update_fields:
+                    effective_epsg = previous["srs_epsg"]
+            if self._projected_area_check(effective_geometry, effective_epsg, previous):
+                notes = self.notes
+                if previous is not None and update_fields is not None and "notes" not in update_fields:
+                    notes = previous["notes"]
+                if LEGACY_PROJECTED_WARNING not in (notes or ""):
+                    self.notes = "\n\n".join(filter(None, (notes, LEGACY_PROJECTED_WARNING)))
+                    if update_fields is not None:
+                        kwargs["update_fields"] = set(update_fields) | {"notes"}
+
+            if self.is_main:
+                previous_mains = list(
+                    Geometry.objects.select_for_update().filter(
+                        content_type_id=self.content_type_id,
+                        object_id=self.object_id,
+                        is_main=True,
+                    ).exclude(pk=self.pk)
+                )
+                update_fields = kwargs.get("update_fields")
+                if update_fields is not None:
+                    kwargs["update_fields"] = set(update_fields) | {"is_main"}
+
+                super().save(*args, **kwargs)
+                for previous in previous_mains:
+                    previous.is_main = False
+                    previous.save(
+                        update_fields=("is_main", "modified_on", "modified_by")
+                    )
+                return
+
+            super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            if self.is_main:
+                target_model = (
+                    self.content_type.model_class()
+                    if self.content_type_id
+                    else None
+                )
+                if target_model in (Locality, Place, FieldSlip) and self.object_id:
+                    target_model._default_manager.select_for_update().filter(
+                        pk=self.object_id
+                    ).exists()
+
+                replacement = (
+                    Geometry.objects.select_for_update()
+                    .filter(
+                        content_type_id=self.content_type_id,
+                        object_id=self.object_id,
+                        is_main=False,
+                    )
+                    .exclude(pk=self.pk)
+                    .order_by("pk")
+                    .first()
+                )
+                if replacement:
+                    replacement.is_main = True
+                    replacement.save(update_fields=("is_main",))
+
+            return super().delete(*args, **kwargs)
+
 
 # Collection Model
 class Collection(BaseModel):
@@ -1144,6 +1547,7 @@ class FieldSlip(MergeMixin, BaseModel):
         related_name="field_slips",
     )
 
+    geometries = GenericRelation("Geometry", related_query_name="field_slip")
     history = HistoricalRecords()
 
     def get_absolute_url(self):
@@ -1255,6 +1659,15 @@ class Reference(MergeMixin, BaseModel):
     def citation_parts(self) -> list[str]:
         return [part.strip() for part in self.citation.split("|") if part.strip()]
 
+    @property
+    def doi_url(self) -> str | None:
+        doi_value = (self.doi or "").strip()
+        if not doi_value:
+            return None
+        if doi_value.lower().startswith("http"):
+            return doi_value
+        return f"https://doi.org/{doi_value}"
+
     def split_by_pipe(self) -> int:
         with transaction.atomic():
             reference = type(self).objects.select_for_update().get(pk=self.pk)
@@ -1354,6 +1767,86 @@ class Reference(MergeMixin, BaseModel):
 
     def __str__(self):
         return self.citation
+
+
+def reference_document_upload_to(
+    instance: "ReferenceDocument", filename: str
+) -> str:
+    reference_id = instance.reference_id or "unassigned"
+    return f"uploads/references/{reference_id}/{uuid.uuid4()}.pdf"
+
+
+def validate_reference_document_pdf(uploaded_file: File) -> None:
+    if os.path.splitext(uploaded_file.name)[1].lower() != ".pdf":
+        raise ValidationError(_("Only PDF files are supported."))
+
+    if getattr(uploaded_file, "_committed", False):
+        return
+
+    position = uploaded_file.tell()
+    try:
+        uploaded_file.seek(0)
+        header = uploaded_file.read(1024)
+    finally:
+        uploaded_file.seek(position)
+
+    if b"%PDF-" not in header:
+        raise ValidationError(_("The uploaded file is not a valid PDF."))
+
+
+class ReferenceDocument(BaseModel):
+    reference = models.ForeignKey(
+        Reference,
+        on_delete=models.CASCADE,
+        related_name="documents",
+    )
+    file = models.FileField(
+        upload_to=reference_document_upload_to,
+        validators=[
+            FileExtensionValidator(allowed_extensions=["pdf"]),
+            validate_reference_document_pdf,
+        ],
+    )
+    original_filename = models.CharField(max_length=255, blank=True)
+
+    class Meta:
+        verbose_name = "Reference document"
+        verbose_name_plural = "Reference documents"
+
+    def save(self, *args, **kwargs):
+        uploaded_file = bool(self.file) and not self.file._committed
+        update_fields = kwargs.get("update_fields")
+        saves_file = update_fields is None or "file" in update_fields
+        db_alias = kwargs.get("using") or router.db_for_write(
+            type(self), instance=self
+        )
+        previous_file = None
+
+        if uploaded_file:
+            self.original_filename = os.path.basename(self.file.name)
+
+            if self.pk and saves_file:
+                previous_file_name = (
+                    type(self)
+                    .objects.using(db_alias)
+                    .filter(pk=self.pk)
+                    .values_list("file", flat=True)
+                    .first()
+                )
+                if previous_file_name and previous_file_name != self.file.name:
+                    previous_file = (self.file.storage, previous_file_name)
+
+        super().save(*args, **kwargs)
+
+        if previous_file is not None:
+            storage, previous_file_name = previous_file
+            transaction.on_commit(
+                lambda: storage.delete(previous_file_name),
+                using=db_alias,
+            )
+
+    def __str__(self):
+        return self.original_filename or os.path.basename(self.file.name)
 
 
 
