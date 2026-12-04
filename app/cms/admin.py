@@ -590,7 +590,9 @@ class GeometryAdmin(HistoricalAdmin):
 
     def delete_queryset(self, request, queryset):
         for geometry in queryset.select_related("content_type").order_by("pk"):
-            geometry.delete()
+            current = type(geometry).objects.select_related("content_type").filter(pk=geometry.pk).first()
+            if current is not None:
+                current.delete()
 
 
 @admin.register(Organisation)

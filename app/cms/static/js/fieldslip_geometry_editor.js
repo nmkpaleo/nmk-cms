@@ -158,12 +158,18 @@
             message.textContent = "Map drawing requires an existing or new geometry explicitly recorded as EPSG 4326. Use GeoJSON for other or unknown coordinate systems.";
             return;
         }
-        if (mode.value === "coordinates" && format.value === "dms" &&
-            (element.dataset.existing === "yes" ||
-                Object.values(dms).some((fields) => Object.values(fields).some((field) => field.value))) &&
-            (!latitude.value || !longitude.value)) {
-            message.textContent = "Complete valid DMS coordinates before loading the map.";
-            return;
+        if (mode.value === "coordinates" && type.value === "Point") {
+            const entered = element.dataset.existing === "yes" || latitude.value || longitude.value ||
+                Object.values(dms).some((fields) => Object.values(fields).some((field) => field.value));
+            const lat = Number(latitude.value);
+            const lon = Number(longitude.value);
+            if (entered && (
+                !latitude.value || !longitude.value || !Number.isFinite(lat) || !Number.isFinite(lon) ||
+                Math.abs(lat) > 90 || Math.abs(lon) > 180
+            )) {
+                message.textContent = "Complete valid coordinates before loading the map.";
+                return;
+            }
         }
         if (map && !window.confirm("Reloading the map discards any drawing not yet applied. Continue?")) {
             return;
@@ -217,7 +223,7 @@
         });
         map.on("pm:create", (event) => layers.addLayer(event.layer));
         if (value) {
-            if (loadedType === "Point" && mode.value === "coordinates" && format.value === "dms" &&
+            if (loadedType === "Point" && mode.value === "coordinates" &&
                 latitude.value && longitude.value) {
                 value.coordinates = [Number(longitude.value), Number(latitude.value)];
             }

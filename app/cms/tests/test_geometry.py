@@ -405,6 +405,28 @@ def test_admin_bulk_delete_preserves_the_main_geometry(
     assert alternate.is_main is True
 
 
+def test_admin_bulk_delete_promotes_a_remaining_geometry_after_selected_pair(
+    user,
+    geometry_owners,
+):
+    set_current_user(user)
+    owner = geometry_owners[0]
+    main = make_geometry(owner)
+    main.save()
+    second = make_geometry(owner, is_main=False)
+    second.save()
+    third = make_geometry(owner, is_main=False)
+    third.save()
+
+    admin.site._registry[Geometry].delete_queryset(
+        None,
+        Geometry.objects.filter(pk__in=[main.pk, second.pk]),
+    )
+
+    third.refresh_from_db()
+    assert third.is_main is True
+
+
 def test_geometry_rejects_unsupported_owner_models(user, geometry_owners):
     set_current_user(user)
     collection = Collection.objects.create(
