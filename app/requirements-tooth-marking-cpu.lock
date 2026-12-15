@@ -349,9 +349,9 @@ django-formtools==2.7 \
     --hash=sha256:06e4ab1f9c999f5b2ec6670cb2d51b77117599f4f17c5855f38de158b1c7f247 \
     --hash=sha256:52b30c08571108023937e4b5d96a5cc35282ff0a2e51630aeea00e27d723d3ac
     # via -r /home/runner/work/_temp/dependency-inputs/app/requirements.txt
-django-import-export==4.4.6 \
-    --hash=sha256:b56c22bab6ff192a4cb788492ff15deb0163a603fb19ad2bd7ec9b182b26520e \
-    --hash=sha256:cd847cb7db0cb76dcd5d129263b9a8630062c2f7d849183a7303ee1e1e0f9ab4
+django-import-export==4.4.7 \
+    --hash=sha256:529c4d886c62946da2ff8a7cf5e925c05f91f5ea6b7b1b5a476f3cb0e359edcb \
+    --hash=sha256:c034cb46086a1ae9446489d59c14d7fd92d24b7492e5ca81b39903e04fb09bc4
     # via -r /home/runner/work/_temp/dependency-inputs/app/requirements.txt
 django-qr-code==4.2.0 \
     --hash=sha256:902d463fa2de95e4fcbe7d5c99b1d0f0cd5e2617a1d599a51395b59f61d36c21 \
